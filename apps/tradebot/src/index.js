@@ -348,14 +348,17 @@ export function createWorker(overrides) {
     }
 
     // Tell the owner once when the Indodax sender has gone quiet while real money is in play. The
-    // report time it was told for is remembered, so one silence is one message.
+    // report time it was told for is remembered, so one silence is one message; when it was last
+    // said is remembered too, so a PC that sleeps and wakes all night is not a message each time.
     async indodaxSilence(config) {
       try {
         const indodax = await this.storage.get("indodax");
         if (!indodax || !indodax.keyHash) return;
-        const alert = indodaxSilent({ report: indodax.report || null, at: indodax.reportAt || 0, now: deps.now(), toldAt: indodax.silentToldAt || 0 });
+        const now = deps.now();
+        const paused = (await this.state()).settings.indodaxPaused === true;
+        const alert = indodaxSilent({ report: indodax.report || null, at: indodax.reportAt || 0, now, toldAt: indodax.silentToldAt || 0, saidAt: indodax.silentSaidAt || 0, paused });
         if (!alert) return;
-        await this.storage.put("indodax", { ...indodax, silentToldAt: indodax.reportAt }); // saved before it is sent
+        await this.storage.put("indodax", { ...indodax, silentToldAt: indodax.reportAt, silentSaidAt: now }); // saved before it is sent
         await this.deliver(config, [alert]);
       } catch (error) {
         console.log("indodax silence check failed: " + clip(errorText(error), 300));
