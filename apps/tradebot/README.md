@@ -322,6 +322,12 @@ stop, and posts the copies back (`POST /v1/indodax/report`) for `/indodax` in Te
   GitHub (`cairn dashboards add tradebot <path> --title TradeBot --build "TradeBot.exe --phone-file
   <path>"`). The copy cannot reload itself, so it says when it was made, counts its own age, and
   warns in red once no newer copy has arrived for 20 minutes. It has no link in it and no key.
+- **A PC that sleeps is not a message every time (0.20.1).** A sleeping PC wakes for a minute
+  now and then, and each time TradeBot said "I have not heard from the sender" and then "the
+  sender is back": 36 pairs on 28 November 2026. Now, with no real copy open, a silence is told
+  at most once a day, and not at all while buying is paused (nothing is held and nothing is
+  bought, so nothing waits on the sender). With a real copy open every silence is still told:
+  the sender's stop only works while it runs.
 - **Pause buying from that copy (0.19.2).** With `--phone-buttons` the PC adds two buttons to the
   copy: **Pause buying** and **Allow buying again** (asked twice). The copy cannot reach the PC, so
   the page around it (Cairn's Dashboards page) sends the button's name through the private relay

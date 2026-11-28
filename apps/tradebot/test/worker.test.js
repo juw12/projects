@@ -1097,6 +1097,50 @@ test("indodax: a sender that goes quiet with real money in play is told once, an
   assert.equal(alerts(await round()), 1);
 });
 
+test("indodax: a PC that sleeps and wakes with nothing real open is one message a day, and none while buying is paused", async () => {
+  const { call, pair, round, say, now } = await harness();
+  await pair();
+  const { bridgeKey } = (await call("POST", "/v1/indodax/setup", INDODAX_SETUP)).body;
+  const post = (body) => call("POST", "/v1/indodax/report", { headers: { "X-Indodax-Key": bridgeKey }, body });
+  const alerts = (text) => (text.match(/I have not heard from the sender on your PC/g) || []).length;
+  const real = () => indodaxReport({ mode: "real", keys: true, checked: true });
+  const DAY = 24 * 60 * 60 * 1000;
+
+  // Six times: a quarter of an hour asleep, then awake for one report.
+  const night = async () => {
+    let told = 0;
+    let back = 0;
+    for (let wake = 0; wake < 6; wake++) {
+      now.advance(3 * TICK_MS + 1000);
+      told += alerts(await round());
+      back += (await post(real())).body.told;
+    }
+    return { told, back };
+  };
+  await post(real());
+  assert.deepEqual(await night(), { told: 1, back: 1 }, "the first silence and its return, then quiet");
+
+  // A day later it may be said once more.
+  now.advance(DAY);
+  await post(real());
+  assert.deepEqual(await night(), { told: 1, back: 1 });
+
+  // Buying paused, nothing held: the sleeping PC is not told at all, however long it goes on.
+  now.advance(DAY);
+  await post(real());
+  assert.match(await say("/indodax pause"), /paused/i);
+  assert.deepEqual(await night(), { told: 0, back: 0 });
+  now.advance(DAY);
+  assert.equal(alerts(await round()), 0);
+
+  // Allowed again: the next silence is told.
+  await post(real());
+  await say("/indodax resume");
+  await say("/indodax resume");
+  const after = await night();
+  assert.equal(after.told, 1);
+});
+
 test("indodax: the message that the sender is back reaches the owner", async () => {
   const { call, pair, round, sent, now } = await harness();
   await pair();

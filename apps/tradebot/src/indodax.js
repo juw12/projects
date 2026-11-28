@@ -21,6 +21,7 @@ import { VERSION, clip, escapeHtml } from "./util.js";
 
 export const INDODAX_STALE_MS = 5 * 60 * 1000; // reports come every minute; five missed means the PC is away
 export const INDODAX_SILENT_MS = 10 * 60 * 1000; // this long without a report, with real money in play, is told once
+export const INDODAX_SILENT_AGAIN_MS = 24 * 60 * 60 * 1000; // with no real copy open, a silence is told at most once in this long
 const MAX_POSITIONS = 5;
 const MAX_CLOSED = 10;
 const MAX_MARKET = 5;
@@ -257,14 +258,22 @@ export function resumedText(view) {
 }
 
 // One alert when the sender has gone quiet while real money is in play: in real mode, or with a
-// real copy still open. view = { report, at, now, toldAt }; toldAt is the report time this was
-// last told for, so one silence is told once. null when there is nothing to tell.
+// real copy still open. view = { report, at, now, toldAt, saidAt, paused }; toldAt is the report
+// time this was last told for, so one silence is told once. null when there is nothing to tell.
+//   saidAt  when a silence was last told at all; paused: buying is paused (the owner's switch)
+// A PC that sleeps wakes for a minute now and then, and each of those is a new silence. With a
+// real copy open every one is told: money waits on the sender. With none open it is told at most
+// once a day, and not at all while buying is paused: then nothing is held and nothing is bought.
 export function silentAlert(view) {
   const { report } = view;
   if (!report || !view.at || view.toldAt === view.at) return null;
   if (view.now - view.at <= INDODAX_SILENT_MS) return null;
   const real = realOpen(report);
   if (report.mode !== "real" && !real) return null;
+  if (!real) {
+    if (view.paused || report.paused) return null;
+    if (view.saidAt && view.now - view.saidAt < INDODAX_SILENT_AGAIN_MS) return null;
+  }
   const lines = [
     "⚠️ <b>Indodax: I have not heard from the sender on your PC</b>",
     `Its last report was ${ago(view.now - view.at)} (${clock(view.at)}). The PC is off, asleep or offline.`,

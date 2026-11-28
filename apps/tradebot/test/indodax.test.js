@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INDODAX_SILENT_MS, INDODAX_STALE_MS, answer, backText, changes, cleanReport, daily, fullReport, isStale, pausedText, phoneIcon, phonePage, COPY_OLD_MINUTES, plainWords, planFigures, PLAN, keepCash, CASH_KEPT_MS, cleanLearn, LEARN_OLD_MS, SCORE_MOST, resumedText, silentAlert, viewData, withDaily, onlyReal, realHelp } from "../src/indodax.js";
+import { INDODAX_SILENT_AGAIN_MS, INDODAX_SILENT_MS, INDODAX_STALE_MS, answer, backText, changes, cleanReport, daily, fullReport, isStale, pausedText, phoneIcon, phonePage, COPY_OLD_MINUTES, plainWords, planFigures, PLAN, keepCash, CASH_KEPT_MS, cleanLearn, LEARN_OLD_MS, SCORE_MOST, resumedText, silentAlert, viewData, withDaily, onlyReal, realHelp } from "../src/indodax.js";
 import { proposal } from "../src/render.js";
 
 const NOW = Date.UTC(2026, 10, 16, 4, 10); // 11:10 WIB
@@ -343,6 +343,18 @@ test("indodax: a silent sender is told once, and only while real money is in pla
 
   assert.equal(silentAlert({ report: real, at, now: NOW, toldAt: at }), null, "the same silence is told once");
   assert.ok(silentAlert({ report: real, at, now: NOW, toldAt: at - 600000 }), "a later silence is told again");
+
+  // Nothing real open: a PC that sleeps and wakes is one message a day, and none while buying is paused.
+  const later = { report: real, at, now: NOW, toldAt: at - 600000 };
+  assert.equal(silentAlert({ ...later, saidAt: NOW - 3600000 }), null, "said an hour ago: not said again");
+  assert.equal(silentAlert({ ...later, saidAt: NOW - INDODAX_SILENT_AGAIN_MS + 1000 }), null);
+  assert.ok(silentAlert({ ...later, saidAt: NOW - INDODAX_SILENT_AGAIN_MS }), "a day later it is said again");
+  assert.equal(silentAlert({ ...later, paused: true }), null, "buying is paused and nothing is held: nothing waits on the sender");
+  const readPause = cleanReport(report({ mode: "real", keys: true, checked: true, paused: true }));
+  assert.equal(silentAlert({ report: readPause, at, now: NOW, toldAt: null }), null, "the same when the sender itself reported the pause");
+
+  // A real copy open: every silence is told, paused or not, however lately one was said.
+  assert.ok(silentAlert({ report: realCopy, at, now: NOW, toldAt: at - 600000, saidAt: NOW - 60000, paused: true }));
 });
 
 test("indodax: the first report after a told silence says the sender is back", () => {
