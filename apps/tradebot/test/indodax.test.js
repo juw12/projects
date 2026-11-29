@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INDODAX_SILENT_AGAIN_MS, INDODAX_SILENT_MS, INDODAX_STALE_MS, answer, backText, changes, cleanReport, daily, fullReport, isStale, pausedText, phoneIcon, phonePage, COPY_OLD_MINUTES, plainWords, planFigures, PLAN, keepCash, CASH_KEPT_MS, cleanLearn, LEARN_OLD_MS, SCORE_MOST, resumedText, silentAlert, viewData, withDaily, onlyReal, realHelp } from "../src/indodax.js";
+import { INDODAX_SILENT_AGAIN_MS, INDODAX_SILENT_MS, INDODAX_STALE_MS, answer, backText, changes, cleanReport, daily, fullReport, isStale, pausedText, phoneIcon, phonePage, COPY_OLD_MINUTES, plainWords, planFigures, PLAN, keepCash, CASH_KEPT_MS, cleanLearn, LEARN_OLD_MS, SCORE_MOST, resumedText, silentAlert, viewData, withDaily, onlyReal, realHelp, resting } from "../src/indodax.js";
 import { proposal } from "../src/render.js";
 
 const NOW = Date.UTC(2026, 10, 16, 4, 10); // 11:10 WIB
@@ -863,6 +863,28 @@ test("real mode: an offer is rewritten for the real buy, and one for a coin the 
   assert.match(kept[0].html, /Why: all 3 checks pass\nTap by \d\d:\d\d WIB\. No answer means no buy\./);
   assert.equal(/pretend|practice|of the account/i.test(kept[0].html), false);
   assert.deepEqual(kept[0].buttons[0].map((button) => button.data), ["ok:BTCUSDT", "no:BTCUSDT"]);
+});
+
+test("real mode: while buying is paused and nothing is open the round says nothing, not even the daily report", () => {
+  const real = { mode: "real", keys: true, checked: true, orderIdr: 20000, maxOpen: 1, cash: 50000 };
+  const round = [{ html: "Daily summary", daily: true }, { html: "⚠️ I cannot read prices", alert: true }];
+
+  const awake = view(report(real));
+  assert.equal(resting(awake), false);
+  assert.equal(onlyReal(round, awake).length, 2, "buying allowed: the daily report and the alert are sent");
+  assert.match(onlyReal(round, awake)[0].html, /REAL MONEY/);
+
+  const paused = { ...awake, paused: true };
+  assert.equal(resting(paused), true);
+  assert.deepEqual(onlyReal(round, paused), []);
+  const readPause = view(report({ ...real, paused: true }));
+  assert.deepEqual(onlyReal(round, readPause), [], "the same when the sender itself reported the pause");
+
+  // A copy still open is still watched and sold: paused or not, the owner is told.
+  const holding = { ...view(report({ ...real, positions: [REAL_ETH] })), paused: true };
+  assert.equal(resting(holding), false);
+  assert.equal(onlyReal(round, holding).length, 2);
+  assert.equal(resting({ configured: true, report: null, at: 0, now: NOW, paused: true }), false, "no report yet is not rest");
 });
 
 test("real mode: /help is about the real money only, and says how a buy is made with auto on and off", () => {

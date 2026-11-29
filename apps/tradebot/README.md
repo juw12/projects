@@ -328,6 +328,9 @@ stop, and posts the copies back (`POST /v1/indodax/report`) for `/indodax` in Te
   at most once a day, and not at all while buying is paused (nothing is held and nothing is
   bought, so nothing waits on the sender). With a real copy open every silence is still told:
   the sender's stop only works while it runs.
+- **Paused with nothing held is quiet (0.20.2).** While buying is paused and no copy is open, the
+  rounds send nothing in real mode: no daily report, no sign, no "I cannot read prices". Commands
+  still answer, and `/indodax resume` brings the messages back.
 - **Pause buying from that copy (0.19.2).** With `--phone-buttons` the PC adds two buttons to the
   copy: **Pause buying** and **Allow buying again** (asked twice). The copy cannot reach the PC, so
   the page around it (Cairn's Dashboards page) sends the button's name through the private relay

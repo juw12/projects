@@ -62,7 +62,7 @@ import bridge
 import decisions
 import qr
 
-VERSION = "0.20.1"  # the same number as apps/tradebot/package.json
+VERSION = "0.20.2"  # the same number as apps/tradebot/package.json
 FROZEN = bridge.FROZEN  # True inside TradeBot.exe
 HERE = bridge.HERE
 APP_NAME = "tradebot.exe"

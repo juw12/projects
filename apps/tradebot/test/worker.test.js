@@ -1191,6 +1191,20 @@ test("indodax in real money: practice messages stop, the report is complete, and
   assert.match(morning, /At Indodax you hold no BTC: the strategy bought it earlier/, "a coin held only in practice is explained");
   assert.equal(/pretend|practice money|Daily summary/i.test(morning), false, morning);
 
+  // Buying paused with nothing held: the next mornings bring no report. Allowed again: it is back.
+  assert.match(await say("/indodax pause"), /paused/i);
+  now.advance(24 * 60 * 60 * 1000);
+  assert.equal((await post(real)).status, 200);
+  assert.equal(await round(), "", "the account rests: the day turns without a message");
+  now.advance(24 * 60 * 60 * 1000);
+  assert.equal(await round(), "", "also when the sender is not heard from");
+  assert.equal((await post(real)).status, 200);
+  await say("/indodax resume");
+  await say("/indodax resume");
+  now.advance(24 * 60 * 60 * 1000);
+  assert.equal((await post(real)).status, 200);
+  assert.match(await round(), /REAL MONEY/, "buying allowed again: the daily report is sent again");
+
   // Each part can be asked for alone, by command or in everyday words.
   const full = await say("/report");
   assert.match(full, /Free rupiah/);
