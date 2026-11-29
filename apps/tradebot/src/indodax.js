@@ -1129,8 +1129,17 @@ export function phonePage(html, now, view = null, words = [], copy = false) {
     .join("\n");
 }
 
+// The owner has put the account to rest: buying is paused and no copy is open, pretend or real.
+// Nothing is bought and nothing is held, so there is nothing to tell until buying is allowed again.
+export function resting(view) {
+  const report = view && view.report;
+  return !!report && (view.paused === true || report.paused === true) && report.positions.length === 0;
+}
+
 // Add the full report in place of the practice daily summary. messages = this round's messages.
+// While the account rests the round says nothing: no daily report, no sign. Commands still answer.
 export function onlyReal(messages, view, extra = null) {
+  if (resting(view)) return [];
   const kept = [];
   for (const message of messages) {
     if (!message) continue;
