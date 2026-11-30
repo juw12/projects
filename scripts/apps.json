@@ -2708,14 +2708,14 @@
     },
     {
       "id": "hexbane",
-      "name": "Hexbane",
+      "name": "Goalie",
       "category": "AI",
       "external": true,
       "url": "https://juw12.github.io/hexbane/",
       "url_label": "Open site",
-      "desc": "Breaks the hex before your AI agent falls for it: scans skills, MCP servers and tools for prompt injection, hidden or disguised text, secret theft and risky commands, then guards tool calls and chat at run time. Browser, CLI, GitHub Action.",
-      "summary": "Break the hex: scan AI agent skills and MCP servers before you trust them",
-      "description": "Scans skills, MCP configs and tool lists for prompt injection, hidden or disguised text (base64, homoglyphs, zero-width, leetspeak), secret theft and risky commands in the browser, CLI or a GitHub Action, then gates tool calls and chat at run time. Held-out set: 11/11 attacks flagged, 0/5 false alarms; disguised attacks flagged 65/65. New in 0.3: hexbane probe sends 20 known attacks to a running agent and shows proof for each one it obeyed.",
+      "desc": "Stops the shots aimed at your AI agent: scans skills, MCP servers and tools for prompt injection, hidden or disguised text, secret theft and risky commands, then guards tool calls and chat at run time. Browser, CLI, GitHub Action.",
+      "summary": "Goalie: scan AI agent skills and MCP servers before you trust them, then guard them",
+      "description": "Scans skills, MCP configs and tool lists for prompt injection, hidden or disguised text (base64, homoglyphs, zero-width, leetspeak), secret theft and risky commands in the browser, CLI or a GitHub Action, then gates tool calls and chat at run time. Held-out set: 11/11 attacks flagged, 0/5 false alarms; disguised attacks flagged 65/65. goalie probe sends 20 known attacks to a running agent and shows proof for each one it obeyed. New in 0.4: instructions hidden in pasted text are stopped. Called Hexbane until v0.4.0.",
       "tags": [
         "agent-skills",
         "ai-security",
@@ -2732,7 +2732,7 @@
         "mcp"
       ],
       "image": "hexbane-card.jpg",
-      "image_alt": "Hexbane Scan page in dark mode: three gates (load, call, chat) above a paste box and a drop zone for skill folders and MCP configs",
+      "image_alt": "Goalie Scan page in dark mode: three gates (load, call, chat) above a paste box and a drop zone for skill folders and MCP configs",
       "extra_links": [
         {
           "label": "Source",
@@ -2740,7 +2740,7 @@
         }
       ],
       "card": {
-        "label": "hexbane · scan",
+        "label": "goalie · scan",
         "capture": "https://juw12.github.io/hexbane/",
         "theme": "dark",
         "accent": "#4691e0",
@@ -3105,9 +3105,9 @@
       "external": true,
       "url": "https://juw12.github.io/state-of-mcp-servers/",
       "url_label": "Open site",
-      "desc": "The State of MCP Servers - a Gardu/Hexbane security scan of the top public MCP servers and skills. Open data + reproducible.",
+      "desc": "The State of MCP Servers - a Gardu/Goalie security scan of the top public MCP servers and skills. Open data + reproducible.",
       "summary": "A Gardu security scan of the top public MCP servers and skills. Open data, reproducible.",
-      "description": "A Gardu report (the scan engine behind Hexbane) on the top public MCP servers and skills. It catalogs the ecosystem (about 359,500 repos match mcp), scans the 7 most-starred cloneable servers plus Anthropic's skills repo, and finds 0 real high-severity issues, yet every server lands at REVIEW, not PASS. Open data and the scripts that produced it.",
+      "description": "A Gardu report (the scan engine behind Goalie, formerly Hexbane) on the top public MCP servers and skills. It catalogs the ecosystem (about 359,500 repos match mcp), scans the 7 most-starred cloneable servers plus Anthropic's skills repo, and finds 0 real high-severity issues, yet every server lands at REVIEW, not PASS. Open data and the scripts that produced it.",
       "tags": [
         "MCP",
         "Security",
