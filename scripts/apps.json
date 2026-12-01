@@ -2711,7 +2711,7 @@
       "name": "Goalie",
       "category": "AI",
       "external": true,
-      "url": "https://juw12.github.io/hexbane/",
+      "url": "https://juw12.github.io/goalie/",
       "url_label": "Open site",
       "desc": "Stops the shots aimed at your AI agent: scans skills, MCP servers and tools for prompt injection, hidden or disguised text, secret theft and risky commands, then guards tool calls and chat at run time. Browser, CLI, GitHub Action.",
       "summary": "Goalie: scan AI agent skills and MCP servers before you trust them, then guard them",
@@ -2736,12 +2736,12 @@
       "extra_links": [
         {
           "label": "Source",
-          "url": "https://github.com/juw12/hexbane"
+          "url": "https://github.com/juw12/goalie"
         }
       ],
       "card": {
         "label": "goalie · scan",
-        "capture": "https://juw12.github.io/hexbane/",
+        "capture": "https://juw12.github.io/goalie/",
         "theme": "dark",
         "accent": "#4691e0",
         "accent2": "#4d2f9e"
