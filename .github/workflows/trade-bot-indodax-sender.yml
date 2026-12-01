@@ -29,13 +29,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: apps/tradebot/indodax
 
       # The sender's own notes (its practice copies, its study) travel from one run to the next.
       - name: State of the run before
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .sender-state
           key: tradebot-indodax-state-${{ github.run_id }}
@@ -67,7 +67,7 @@ jobs:
 
       - name: Keep the state for the next run
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .sender-state
           key: tradebot-indodax-state-${{ github.run_id }}
