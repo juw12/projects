@@ -1,0 +1,50 @@
+name: Newest release on the cards
+
+# A card whose description ends with "Newest release: ..." follows the releases of its own repository
+# (scripts/update_release_lines.py). The sync in juw12/portfolio then shows the new text on the card.
+
+on:
+  schedule:
+    - cron: "41 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-lines
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the catalog only
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+
+      - name: Rewrite the sentence where a newer release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/update_release_lines.py
+
+      - name: Commit and push if a card changed
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Every card is up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/apps.json
+          git commit -m "chore(cards): newest release line"
+          for attempt in 1 2 3; do
+            if git push; then
+              exit 0
+            fi
+            git pull --rebase
+          done
+          echo "::error::could not push after three tries"
+          exit 1
