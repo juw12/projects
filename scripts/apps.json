@@ -3882,7 +3882,7 @@
       "url_label": "Open site",
       "desc": "Every maker gets a stall: type a GitHub name and see what they built, what it costs and where it is listed.",
       "summary": "Every maker gets a stall: all of a maker's projects, prices and listings on one page.",
-      "description": "Type a GitHub name and see everything that person has built on one page: what each project does, what it costs, where it is listed, and a way to get it or ask the maker. Each stall draws its numbers as a picture to post, and buyers can post what they are looking for. No account, no payments handled, no server: it reads GitHub's public data in the browser. Installs on iPhone from Safari, with small Windows and Mac launchers; no Android download yet.",
+      "description": "Type a GitHub name and see everything that person has built on one page: what each project does, what it costs, where it is listed, and a way to get it or ask the maker. Each stall draws its numbers as a picture to post, and buyers can post what they are looking for. No account, no payments handled, no server: it reads GitHub's public data in the browser. A side menu takes you between the lookup, the listed makers, the request board and five steps for makers. Installs on iPhone from Safari, with small Windows and Mac launchers and an Android package.",
       "tags": [
         "marketplace",
         "makers",
