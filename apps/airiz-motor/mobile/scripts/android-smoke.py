@@ -35,11 +35,18 @@ def tap_node(node):
     adb('shell', 'input', 'tap', str(x), str(y))
 
 
-def tap_text(label):
-    node = find_text(hierarchy(), label)
-    if node is None:
-        raise AssertionError('Visible control not found: ' + label)
-    tap_node(node)
+def tap_text(label, attempts=6):
+    """Tap a control by its text. An emulator prompt ("Pixel Launcher isn't responding") can cover the
+    console at any moment, not only while it loads: clear it and look again before giving up."""
+    for _attempt in range(attempts):
+        root = hierarchy()
+        node = find_text(root, label)
+        if node is not None:
+            tap_node(node)
+            return
+        dismiss_blockers(root)
+        time.sleep(2)
+    raise AssertionError('Visible control not found: ' + label)
 
 
 def dismiss_blockers(root):
