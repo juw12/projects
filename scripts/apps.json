@@ -3964,6 +3964,50 @@
       "status": "released",
       "order": 89,
       "portfolio": true
+    },
+    {
+      "id": "selfbuilt-report-demo",
+      "name": "Self-building monthly report",
+      "category": "Automation",
+      "external": true,
+      "url": "https://juw12.github.io/selfbuilt-report-demo/out/report.html",
+      "url_label": "Open the built report",
+      "desc": "Demo on made-up data: a monthly management report that builds itself from raw exports, with checks and a needs-review list.",
+      "summary": "Demo on made-up data: a monthly management report that builds itself from raw exports, with checks.",
+      "description": "A demo for small accounting practices, on made-up data. One command turns messy raw exports (three date formats, amounts stored as text, a repeated header, a total row) into a checked monthly management report with a cover and four pages, plus an Excel numbers pack, in about a second. If a control check fails, page 1 says \"Do not send this report\". Lines it cannot read and accounts it has never seen go on a Needs review list. No AI model: the commentary is written by fixed rules and every figure in it is traced. 13 code gates. Not reviewed by an accountant; the reader fits this made-up export layout only.",
+      "tags": [
+        "reporting",
+        "accounting",
+        "automation",
+        "python",
+        "demo"
+      ],
+      "note_tags": [
+        "selfbuilt-report-demo",
+        "accounting",
+        "automation",
+        "demo",
+        "python",
+        "reporting"
+      ],
+      "image": "selfbuilt-report-demo-card.jpg",
+      "image_alt": "Cover of the built report on made-up data: the messy ledger export that goes in, and what comes out for November 2026, with 6 of 6 checks passed and 3 items flagged for a person",
+      "extra_links": [
+        {
+          "label": "Source",
+          "url": "https://github.com/juw12/selfbuilt-report-demo"
+        }
+      ],
+      "card": {
+        "label": "selfbuilt-report-demo · built report",
+        "capture": "https://juw12.github.io/selfbuilt-report-demo/out/report.html",
+        "theme": "light",
+        "accent": "#1f6f5c",
+        "accent2": "#2f659e"
+      },
+      "status": "working-prototype",
+      "order": 90,
+      "portfolio": true
     }
   ],
   "guides": [
