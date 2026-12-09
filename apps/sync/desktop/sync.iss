@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{6369817C-07D1-51E3-A72F-CBC72976AEE5}
 AppName=SyncLive
 AppVersion={#AppVersion}
 AppVerName=SyncLive {#AppVersion}

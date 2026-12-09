@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{E84AD485-9C53-5DA4-8450-6FF81381D329}
 AppName=PLMAMLApproval
 AppVersion={#AppVersion}
 AppVerName=PLMAMLApproval {#AppVersion}

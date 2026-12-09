@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{A95DA794-06EF-519B-9AA9-BAA6F1E485FB}
 AppName=Fade
 AppVersion={#AppVersion}
 AppVerName=Fade {#AppVersion}

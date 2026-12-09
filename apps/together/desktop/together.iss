@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{27D9D77B-3244-514B-BF09-03713B34978C}
 AppName=TogetherApp
 AppVersion={#AppVersion}
 AppVerName=TogetherApp {#AppVersion}

@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{6FE20F76-CF51-506B-B3BD-AA1E37299F5C}
 AppName=Titian
 AppVersion={#AppVersion}
 AppVerName=Titian {#AppVersion}

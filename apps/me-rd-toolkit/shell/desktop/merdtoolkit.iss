@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{A14D3C0E-406A-59EF-8F51-070DC82E5B9B}
 AppName=DatumBench
 AppVersion={#AppVersion}
 AppVerName=DatumBench {#AppVersion}

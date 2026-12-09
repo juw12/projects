@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{9D63249A-26C2-540F-8E18-5EF2D909B930}
 AppName=Orbis
 AppVersion={#AppVersion}
 AppVerName=Orbis {#AppVersion}

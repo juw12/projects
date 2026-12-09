@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{F703DFAF-3FC4-5DCD-A709-183A9997151C}
 AppName=Peers
 AppVersion={#AppVersion}
 AppVerName=Peers {#AppVersion}

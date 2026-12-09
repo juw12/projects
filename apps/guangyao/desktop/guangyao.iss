@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{D5803B05-8682-519D-8F11-F6DEA0B21443}
 AppName=GuangYao
 AppVersion={#AppVersion}
 AppVerName=GuangYao {#AppVersion}

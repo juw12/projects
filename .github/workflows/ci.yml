@@ -32,5 +32,8 @@ jobs:
       - name: Validate static site
         run: python scripts/check_site.py
       
+      - name: Every Windows installer has an AppId of its own
+        run: python scripts/check_app_ids.py
+      
       - name: Run all tests
         run: python scripts/run_all_tests.py

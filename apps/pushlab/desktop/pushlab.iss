@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{707F36C0-2D3C-5647-B892-1C60D8F4BC5B}
 AppName=PushLab
 AppVersion={#AppVersion}
 AppVerName=PushLab {#AppVersion}

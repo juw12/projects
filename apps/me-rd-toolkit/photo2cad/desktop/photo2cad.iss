@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{7FACD32B-598C-5E8E-8C79-BE998622C4B4}
 AppName=DatumCAD
 AppVersion={#AppVersion}
 AppVerName=DatumCAD {#AppVersion}
