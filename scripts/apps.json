@@ -4008,6 +4008,50 @@
       "status": "working-prototype",
       "order": 90,
       "portfolio": true
+    },
+    {
+      "id": "sunting",
+      "name": "Sunting",
+      "category": "AI",
+      "external": true,
+      "url": "https://juw12.github.io/sunting/",
+      "url_label": "Phone review page",
+      "desc": "Local AI video editor for Sony a6400 footage: picks the good parts, cuts a short diary-style video, and shows every cut on a review board. ffmpeg, Whisper, Remotion, HyperFrames.",
+      "summary": "Local AI video editor for Sony a6400 clips: scores shots, cuts a diary-style video, shows every cut on a review board.",
+      "description": "Sunting is a video editor that runs on your own computer. Point it at a folder of Sony a6400 clips: it reads every clip, scores each shot for sharpness, movement and exposure, writes down the speech with Whisper, and cuts a short diary-style video with ffmpeg. A Style Lab saves your look, templates set the pacing, and the Edit Review Board lists every cut with the reason it was picked, so you can keep, fix, drop or swap each one before export. Titles come from ffmpeg, Remotion or HyperFrames. A phone page lets you mark cuts away from the desk. 31 automated tests run on Windows and macOS; nothing is uploaded.",
+      "tags": [
+        "video editor",
+        "ffmpeg",
+        "Whisper",
+        "Remotion",
+        "Python"
+      ],
+      "note_tags": [
+        "sunting",
+        "ffmpeg",
+        "local-first",
+        "pwa",
+        "python",
+        "remotion"
+      ],
+      "image": "sunting-card.jpg",
+      "image_alt": "Sunting review board: a numbered list of cuts, each with a thumbnail, the clip name, the reason it was picked and Good, Fix, Drop and Swap shot buttons, next to a preview panel.",
+      "extra_links": [
+        {
+          "label": "Source",
+          "url": "https://github.com/juw12/sunting"
+        }
+      ],
+      "card": {
+        "label": "sunting · review board",
+        "frame_image": "sunting-board.png",
+        "theme": "dark",
+        "accent": "#d79c35",
+        "accent2": "#739e2f"
+      },
+      "status": "released",
+      "order": 91,
+      "portfolio": true
     }
   ],
   "guides": [
