@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{770DA1EF-1504-528B-8B35-5E2FA67CE299}
 AppName=Pips
 AppVersion={#AppVersion}
 AppVerName=Pips {#AppVersion}

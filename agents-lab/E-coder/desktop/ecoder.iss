@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{0496AFAD-32E6-5E9D-AC15-C0CD9C1388B6}
 AppName=ECoder
 AppVersion={#AppVersion}
 AppVerName=ECoder {#AppVersion}

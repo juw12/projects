@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{DD27A084-48FA-5922-B59C-D8EA3CBE4FB4}
 AppName=OutlookArchiver
 AppVersion={#AppVersion}
 AppVerName=OutlookArchiver {#AppVersion}

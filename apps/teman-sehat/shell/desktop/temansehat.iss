@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{516DF525-CF4D-564A-AE53-4D9AA35E925F}
 AppName=TemanSehat
 AppVersion={#AppVersion}
 AppVerName=TemanSehat {#AppVersion}

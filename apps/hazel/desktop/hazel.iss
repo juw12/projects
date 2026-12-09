@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{B1B50C3D-57B4-5F16-8EDB-B05E9CE83325}
 AppName=HazelApp
 AppVersion={#AppVersion}
 AppVerName=HazelApp {#AppVersion}

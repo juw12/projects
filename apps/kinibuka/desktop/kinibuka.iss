@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{9FA44521-801C-514F-9AB7-20CFFF34A1D7}
 AppName=KiniBuka
 AppVersion={#AppVersion}
 AppVerName=KiniBuka {#AppVersion}

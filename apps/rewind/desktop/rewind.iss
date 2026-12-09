@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{DE119C27-0445-5AE4-82CB-9F65DB6B8D0A}
 AppName=RewindApp
 AppVersion={#AppVersion}
 AppVerName=RewindApp {#AppVersion}

@@ -18,7 +18,7 @@
 #endif
 
 [Setup]
-AppId={{E81247BA-698B-569E-A6DE-E1E1C366EEFB}
+AppId={{D2C4F0D2-3BE5-539E-8EA8-310C858FB307}
 AppName=AirizMotor
 AppVersion={#AppVersion}
 AppVerName=AirizMotor {#AppVersion}
