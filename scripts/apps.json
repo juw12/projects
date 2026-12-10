@@ -4052,6 +4052,50 @@
       "status": "released",
       "order": 91,
       "portfolio": true
+    },
+    {
+      "id": "pocket-pet",
+      "name": "Pocket Pet",
+      "category": "Engineering",
+      "external": true,
+      "url": "https://juw12.github.io/pocket-pet/",
+      "url_label": "Open site",
+      "desc": "Open pocket pet with screen eyes: shake two together and they become friends. CAD, ESP32-C3 firmware, browser simulator, build guide. Design only, never run on hardware.",
+      "summary": "Open design for a pocket pet that befriends another one when shaken together. Simulator works; never run on hardware.",
+      "description": "A cat-shaped pocket pet, 45.6 x 48.3 x 19.5 mm, with animated eyes on a small screen. Shake two together and both save the friend. Open design under MIT: printable shell, ESP32-C3 firmware, browser simulator and a build guide with 27 bench checks. The firmware's own C++ files match the simulator on 5 compiler and machine setups (698,831 behaviour lines, 3,652 screen frames), and 12 of 12 CAD checks pass. It has never run on hardware, has not been printed and is not for sale.",
+      "tags": [
+        "3d-printing",
+        "esp-now",
+        "esp32-c3",
+        "oled",
+        "open-hardware"
+      ],
+      "note_tags": [
+        "pocket-pet",
+        "3d-printing",
+        "esp-now",
+        "esp32-c3",
+        "oled",
+        "open-hardware"
+      ],
+      "image": "pocket-pet-card.jpg",
+      "image_alt": "Browser simulator with two cat-shaped pocket pets side by side, each with a small screen showing two eyes",
+      "extra_links": [
+        {
+          "label": "Source",
+          "url": "https://github.com/juw12/pocket-pet"
+        }
+      ],
+      "card": {
+        "label": "pocket-pet · simulator",
+        "capture": "https://juw12.github.io/pocket-pet/",
+        "theme": "dark",
+        "accent": "#50b6cf",
+        "accent2": "#2f359e"
+      },
+      "status": "preliminary",
+      "order": 92,
+      "portfolio": true
     }
   ],
   "guides": [
