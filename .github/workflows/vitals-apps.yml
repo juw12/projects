@@ -391,7 +391,12 @@ jobs:
             grep -m1 'SHA-256 digest' android-signature.txt | sed 's/^/Android signing certificate (/; s/$/)./' || true
           } >> notes.md
           if gh release view vitals --repo "$REPO" > /dev/null 2>&1; then
-            gh release upload vitals $FILES SHA256SUMS.txt --clobber --repo "$REPO"
+            # GitHub can answer a release call with a server error ("HTTP 502"): try again before failing.
+            for attempt in 1 2 3 4; do
+              if gh release upload vitals $FILES SHA256SUMS.txt --clobber --repo "$REPO"; then break; fi
+              if [ "$attempt" = 4 ]; then exit 1; fi
+              sleep 15
+            done
             gh release edit vitals --notes-file notes.md --repo "$REPO"
           else
             # No --target: if main moved during the build (it often does) and the newer commits touch
