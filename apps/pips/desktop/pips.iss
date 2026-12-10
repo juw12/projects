@@ -1,7 +1,8 @@
 ; Pips for Windows - per-user installer (no admin rights). build.py compiles it with:
 ;   iscc /DAppVersion=1.0.0 /DSourceDir=<dist\Pips> /DOutputDir=<dist> /DIconFile=<build\pips.ico> pips.iss
 ; Installs to %LOCALAPPDATA%\Programs\Pips, adds Pips to the Start menu (and optionally the desktop) and lists it
-; in Settings > Apps. The window keeps its data (what you saved in it) in %LOCALAPPDATA%\Pips, which
+; in Settings > Apps. Its shortcuts are called "Pips Desktop" where another program already has a Pips shortcut.
+; The window keeps its data (what you saved in it) in %LOCALAPPDATA%\Pips, which
 ; uninstalling leaves in place so a reinstall finds it again.
 
 #ifndef AppVersion
@@ -52,8 +53,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Pips"; Filename: "{app}\Pips.exe"; Comment: "Pomodoro widget with animated animals, skill battles and minigames"
-Name: "{userdesktop}\Pips"; Filename: "{app}\Pips.exe"; Comment: "Pomodoro widget with animated animals, skill battles and minigames"; Tasks: desktopicon
+Name: "{userprograms}\{code:LinkName}"; Filename: "{app}\Pips.exe"; Comment: "Pomodoro widget with animated animals, skill battles and minigames"
+Name: "{userdesktop}\{code:LinkName}"; Filename: "{app}\Pips.exe"; Comment: "Pomodoro widget with animated animals, skill battles and minigames"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Pips.exe"; Description: "{cm:LaunchProgram,Pips}"; Flags: nowait postinstall skipifsilent
@@ -62,6 +63,43 @@ Filename: "{app}\Pips.exe"; Description: "{cm:LaunchProgram,Pips}"; Flags: nowai
 Filename: "{app}\Pips.exe"; Parameters: "--stop"; Flags: runhidden waituntilterminated; RunOnceId: "StopPips"
 
 [Code]
+var
+  ChosenLinkName: String;
+
+function LinkTarget(const Path: String): String;
+var
+  Shell, Link: Variant;
+begin
+  Result := '';
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Path);
+    Result := Link.TargetPath;
+  except
+  end;
+end;
+
+function TakenByAnotherProgram(const Path: String): Boolean;
+begin
+  { A Pips shortcut that does not start this app belongs to something else on this PC. }
+  Result := FileExists(Path) and (CompareText(LinkTarget(Path), ExpandConstant('{app}\Pips.exe')) <> 0);
+end;
+
+function LinkName(Param: String): String;
+begin
+  { The shortcuts are called Pips. Where another program already has a Pips shortcut in the Start menu or on
+    the desktop (juw12/projects#176), this app's shortcuts are called Pips Desktop and that one is left alone. }
+  if ChosenLinkName = '' then
+  begin
+    if TakenByAnotherProgram(ExpandConstant('{userprograms}\Pips.lnk')) or
+       TakenByAnotherProgram(ExpandConstant('{userdesktop}\Pips.lnk')) then
+      ChosenLinkName := 'Pips Desktop'
+    else
+      ChosenLinkName := 'Pips';
+  end;
+  Result := ChosenLinkName;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
