@@ -18,21 +18,16 @@ export function webglAvailable() {
   }
 }
 
-// Pick a starting quality from the device; the loop then adapts to the real frame rate.
+// Safari caps CPU counts. Use actual frame timing rather than guessing from core count.
 function detectQuality() {
-  const memory = navigator.deviceMemory || 4;
-  const cores = navigator.hardwareConcurrency || 4;
-  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
-  if (memory <= 3 || (cores <= 4 && mobile)) {
-    return 'low';
-  }
-  return mobile ? 'medium' : 'high';
+  if (navigator.deviceMemory && navigator.deviceMemory <= 3) return 'low';
+  return 'high';
 }
 
 const QUALITY = {
-  low: { pixelRatio: 1, shadows: false, shadowMap: 512, antialias: false },
-  medium: { pixelRatio: 1.5, shadows: true, shadowMap: 1024, antialias: true },
-  high: { pixelRatio: 2, shadows: true, shadowMap: 1024, antialias: true },
+  low: { pixelRatio: 1.5, shadows: false, shadowMap: 512 },
+  medium: { pixelRatio: 1.5, shadows: true, shadowMap: 1024 },
+  high: { pixelRatio: 2, shadows: true, shadowMap: 1024 },
 };
 
 const SKIES = {
@@ -77,7 +72,7 @@ const materialCache = new Map();
 function mat(color, options = {}) {
   const key = `${color}|${JSON.stringify(options)}`;
   if (!materialCache.has(key)) {
-    materialCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, flatShading: true, ...options }));
+    materialCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...options }));
   }
   return materialCache.get(key);
 }
@@ -544,15 +539,16 @@ export function createMarket(container, options = {}) {
   const words = { menu: 'Menu', more: (n) => `+${n} more`, ...text };
   const sky = SKIES[time] || SKIES.day;
   const night = time === 'night';
-  let qualityName = QUALITY[requestedQuality] ? requestedQuality : detectQuality();
+  const initialQuality = Object.prototype.hasOwnProperty.call(QUALITY, requestedQuality) ? requestedQuality : detectQuality();
+  let qualityName = initialQuality;
   const quality = QUALITY[qualityName];
 
   // Try the nicest renderer first, then progressively simpler ones, so almost every phone gets 3D.
   let renderer = null;
   const attempts = [
-    { antialias: quality.antialias, powerPreference: 'high-performance' },
-    { antialias: false, powerPreference: 'default' },
-    { antialias: false, powerPreference: 'low-power', precision: 'mediump', failIfMajorPerformanceCaveat: false },
+    { antialias: true, powerPreference: 'high-performance' },
+    { antialias: true, powerPreference: 'default' },
+    { antialias: true, powerPreference: 'low-power', precision: 'mediump', failIfMajorPerformanceCaveat: false },
   ];
   for (const attempt of attempts) {
     try {
@@ -565,7 +561,8 @@ export function createMarket(container, options = {}) {
   if (!renderer) {
     throw new Error('webgl-unavailable');
   }
-  let pixelRatio = Math.min(window.devicePixelRatio || 1, quality.pixelRatio);
+  const screenRatio = () => Math.max(1, Math.min(window.devicePixelRatio || 1, quality.pixelRatio));
+  let pixelRatio = screenRatio();
   renderer.setPixelRatio(pixelRatio);
   renderer.shadowMap.enabled = quality.shadows;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -915,6 +912,7 @@ export function createMarket(container, options = {}) {
     container.classList.remove('context-lost');
     running = true;
     clock.getDelta();
+    resetTiming();
     tick();
   };
   canvas.addEventListener('webglcontextlost', onContextLost);
@@ -1001,38 +999,68 @@ export function createMarket(container, options = {}) {
     }
   }
 
-  // Adaptive quality: if the device can't hold ~28 fps, lower resolution, then drop shadows.
+  // Keep the chosen preset as a ceiling. Lose shadows before any screen detail.
   let frameCount = 0;
-  let windowStart = performance.now();
+  let windowStart = performance.now() + 4000;
   let slowWindows = 0;
-  function adaptQuality(now) {
-    frameCount += 1;
-    if (now - windowStart < 2000) {
-      return;
-    }
-    const fps = (frameCount * 1000) / (now - windowStart);
-    frameCount = 0;
-    windowStart = now;
-    if (document.hidden || fps >= 28) {
-      slowWindows = 0;
-      return;
-    }
-    slowWindows += 1;
-    if (slowWindows < 2) {
-      return;
-    }
-    slowWindows = 0;
-    if (pixelRatio > 0.75) {
-      pixelRatio = Math.max(0.75, pixelRatio - 0.25);
+  let fastWindows = 0;
+  let retryAt = 0;
+  let trial = null;
+
+  function applyQuality(ratio, shadows) {
+    if (ratio !== pixelRatio) {
+      pixelRatio = ratio;
       renderer.setPixelRatio(pixelRatio);
-      resize();
-    } else if (renderer.shadowMap.enabled) {
-      renderer.shadowMap.enabled = false;
-      sun.castShadow = false;
+    }
+    if (renderer.shadowMap.enabled !== shadows) {
+      renderer.shadowMap.enabled = sun.castShadow = shadows;
       materialCache.forEach((material) => {
         material.needsUpdate = true;
       });
-      qualityName = 'low';
+    }
+    qualityName = shadows ? initialQuality : 'low';
+  }
+
+  function resetTiming() {
+    if (trial) applyQuality(trial.ratio, trial.shadows);
+    trial = null;
+    frameCount = slowWindows = fastWindows = 0;
+    windowStart = performance.now() + 4000;
+  }
+
+  function adaptQuality(now) {
+    if (now < windowStart || document.hidden) return;
+    frameCount += 1;
+    if (now - windowStart < 2000) return;
+    const fps = (frameCount * 1000) / (now - windowStart);
+    frameCount = 0;
+    windowStart = now;
+    const shadows = renderer.shadowMap.enabled;
+    const target = screenRatio();
+    if (trial) {
+      // Compare two windows, then revert changes that did not buy real headroom.
+      if (trial.first == null) {
+        trial.first = fps;
+        return;
+      }
+      if ((trial.first + fps) / 2 < trial.before * 1.08) {
+        applyQuality(trial.ratio, trial.shadows);
+        retryAt = now + 30000;
+      }
+      trial = null;
+      return;
+    }
+    slowWindows = fps < 28 ? slowWindows + 1 : 0;
+    fastWindows = fps > 48 ? fastWindows + 1 : 0;
+    if (slowWindows >= 2 && now >= retryAt && (shadows || pixelRatio > 1.5)) {
+      slowWindows = 0;
+      trial = { before: fps, ratio: pixelRatio, shadows };
+      applyQuality(shadows ? pixelRatio : 1.5, false);
+      windowStart += 1000;
+    } else if (fastWindows >= 4 && (pixelRatio < target || shadows !== quality.shadows)) {
+      fastWindows = 0;
+      applyQuality(target, pixelRatio < target ? shadows : quality.shadows);
+      windowStart += 1000;
     }
   }
 
@@ -1111,7 +1139,13 @@ export function createMarket(container, options = {}) {
     renderer.render(scene, camera);
   }
 
+  let lastRatio = screenRatio();
   function resize() {
+    if (lastRatio !== screenRatio()) {
+      resetTiming();
+      lastRatio = screenRatio();
+      applyQuality(lastRatio, renderer.shadowMap.enabled);
+    }
     const width = container.clientWidth || 1;
     const height = container.clientHeight || 1;
     renderer.setSize(width, height, false);
@@ -1146,6 +1180,7 @@ export function createMarket(container, options = {}) {
     } else if (!running && !container.classList.contains('context-lost')) {
       running = true;
       clock.getDelta();
+      resetTiming();
       tick();
     }
   };
@@ -1207,6 +1242,8 @@ export function createMarket(container, options = {}) {
         builtRows: rows.filter((row) => row.group).length,
         name: self.name,
         quality: qualityName,
+        pixelRatio,
+        shadows: renderer.shadowMap.enabled,
         time,
       };
     },
