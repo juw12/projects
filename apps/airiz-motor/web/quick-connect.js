@@ -570,7 +570,7 @@
 
   buildHeaderButton();
   setInterval(watchConnection, 700);
-  setTimeout(showAtStartup, 900);
+  if (!isDesktopApp) setTimeout(showAtStartup, 900);
 
   window.AirizQuickConnect = Object.freeze({
     open: () => openLauncher(true),

@@ -2261,7 +2261,10 @@
         }
       }
       
-      // Auto-start camera preview if device selected and no stream running
+      // Desktop opens in Live View. Only an explicit Start should turn on a camera.
+    if (window.airizDesktop) return;
+
+    // Auto-start camera preview if device selected and no stream running
       // This is a user gesture (tab click), so it's a good time to prompt
       setTimeout(function() {
         try {
@@ -2344,7 +2347,7 @@
     elements.cameraStop = document.getElementById('btn-camera-stop');
     elements.cameraPreview = document.getElementById('camera-preview');
     elements.cameraPlaceholder = document.getElementById('camera-placeholder');
-    elements.previewSizeButtons = Array.from(document.querySelectorAll('.camera-preview-toolbar [data-preview-size]'));
+    elements.previewSizeButtons = Array.from(document.querySelectorAll('[data-preview-size]'));
     elements.cameraStatus = document.getElementById('camera-status');
     elements.cameraDiagnostic = document.getElementById('camera-diagnostic');
     
@@ -2578,6 +2581,7 @@
       const videoDevices = devices.filter(d => d.kind === 'videoinput');
       
       // Clear existing options
+      const previousSelection = elements.cameraDeviceSelect.value;
       elements.cameraDeviceSelect.innerHTML = '';
       
       if (videoDevices.length === 0) {
@@ -2597,7 +2601,14 @@
          elements.cameraDeviceSelect.appendChild(option);
        }
        
-       let statusMsg = `Found ${videoDevices.length} video device${videoDevices.length !== 1 ? 's' : ''}`;
+       if (window.airizDesktop) {
+        const active = cameraState.stream?.getVideoTracks()[0]?.getSettings().deviceId;
+        const preferred = videoDevices.find(d => d.deviceId === (active || previousSelection))
+          || videoDevices.find(d => /1d69:0101/i.test(d.label));
+        if (preferred) elements.cameraDeviceSelect.value = preferred.deviceId;
+      }
+
+      let statusMsg = `Found ${videoDevices.length} video device${videoDevices.length !== 1 ? 's' : ''}`;
        if (hasBlankLabels) {
          statusMsg += ' — grant camera permission to see device names';
        }
@@ -2725,12 +2736,24 @@
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       cameraState.stream = stream;
       cameraState.selectedDeviceId = deviceId;
+      if (window.airizDesktop) {
+        stream.getVideoTracks()[0]?.addEventListener('ended', async () => {
+          if (cameraState.stream !== stream) return;
+          await stopCameraPreview();
+          updateCameraStatus('Camera disconnected. Reconnect it, then press Refresh.');
+        }, { once: true });
+      }
       // 1.11.6: the camera window (camera-view.html) opens this camera when it runs on its own.
       try {
         const liveDeviceId = stream.getVideoTracks()[0]?.getSettings?.().deviceId || deviceId;
         if (liveDeviceId) localStorage.setItem('airiz.camera.lastDevice', liveDeviceId);
       } catch (ignored) { /* storage blocked */ }
       
+      if (window.airizDesktop && !deviceId) {
+        // Camera names are available only after Windows grants access.
+        await enumerateCameraDevices();
+        if (cameraState.stream !== stream) return;
+      }
       elements.cameraPreview.srcObject = stream;
       elements.cameraPreview.style.display = 'block';
       elements.cameraPlaceholder.style.display = 'none';
@@ -3220,7 +3243,7 @@
             try {
               if (!cameraState.recordingWritable && cameraState.sessionDirHandle) {
                 // Create file on first chunk
-                const filename = 'record-' + formatTimestamp(new Date()) + '.webm';
+                const filename = 'record-' + formatTimestamp(new Date(cameraState.recordingStartTime)) + '.webm';
                 const fileHandle = await cameraState.sessionDirHandle.getFileHandle(filename, { create: true });
                 cameraState.recordingWritable = await fileHandle.createWritable();
                 cameraState.recordingFilename = filename;
@@ -3249,6 +3272,7 @@
       };
       
       recorder.onstop = async () => {
+        if (window.airizDesktop) window.dispatchEvent(new CustomEvent('airiz:capture', { detail: 'record ended' }));
         // Finalize
         if (cameraState.recordingWritable) {
           try {
@@ -3269,7 +3293,7 @@
           // Fallback: create blob and download
           const blob = new Blob(cameraState.recordingChunks, { type: selectedMime });
           const url = URL.createObjectURL(blob);
-          const filename = cameraState.recordingFilename || ('airiz-rec-' + formatTimestamp(new Date()) + '.webm');
+          const filename = cameraState.recordingFilename || ('airiz-rec-' + formatTimestamp(new Date(cameraState.recordingStartTime)) + '.webm');
           const a = document.createElement('a');
           a.href = url;
           a.download = filename;
@@ -3296,6 +3320,7 @@
         updateCameraStatus('Recording error: ' + (event.error?.message || 'unknown'));
       };
       
+      cameraState.recordingStartTime = Date.now();
       recorder.start(1000); // 1 second timeslice
       cameraState.recorder = recorder;
       
@@ -3306,7 +3331,7 @@
       } else if (window.showSaveFilePicker) {
         try {
           const handle = await window.showSaveFilePicker({
-            suggestedName: 'airiz-rec-' + formatTimestamp(new Date()) + '.webm',
+            suggestedName: 'airiz-rec-' + formatTimestamp(new Date(cameraState.recordingStartTime)) + '.webm',
             types: [{
               description: 'WebM Video',
               accept: { 'video/webm': ['.webm'] }
@@ -3316,14 +3341,13 @@
           cameraState.recordingWritable = await handle.createWritable();
           cameraState.recordingFilename = handle.name;
         } catch (e) {
-          cameraState.recordingFilename = 'airiz-rec-' + formatTimestamp(new Date()) + '.webm';
+          cameraState.recordingFilename = 'airiz-rec-' + formatTimestamp(new Date(cameraState.recordingStartTime)) + '.webm';
         }
       } else {
-        cameraState.recordingFilename = 'airiz-rec-' + formatTimestamp(new Date()) + '.webm';
+        cameraState.recordingFilename = 'airiz-rec-' + formatTimestamp(new Date(cameraState.recordingStartTime)) + '.webm';
       }
       
       // Start timer
-      cameraState.recordingStartTime = Date.now();
       startRecordingTimer();
       updateRecordButton(true);
       updateCameraStatus('Recording started...');
@@ -3864,6 +3888,9 @@
   }
   
   function appendToSessionLog(event, detail) {
+    if (window.airizDesktop && /^(snapshot|still capture|record start)$/.test(event)) {
+      window.dispatchEvent(new CustomEvent('airiz:capture', { detail: event }));
+    }
     const timestamp = new Date();
     const line = '[' + timestamp.toISOString().replace('T', ' ').substring(0, 19) + '] ' + event.toUpperCase() + ' | ' + detail;
     

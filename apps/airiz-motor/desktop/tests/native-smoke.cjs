@@ -67,15 +67,26 @@ async function record(name) {
   assert.equal(await page.evaluate(() => window.AirizI18n.language()), 'en');
   await record('First start asks for language & region; English chosen and saved');
 
-  // 1.7.0: right after the language box, the one-button Remote-by-code launcher opens.
+  async function setting(target) {
+    await page.locator('#tab-settings').click();
+    await page.locator(`#view-settings [data-target="${target}"]`).click();
+  }
+
+  async function checkLiveHome() {
+    await page.locator('#live-view').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#qc-dialog').isVisible(), false);
+    assert.equal(await page.locator('#tab-camera').getAttribute('aria-selected'), 'true');
+  }
+
+  await checkLiveHome();
+  await setting('qc-open');
   await page.locator('#qc-dialog').waitFor({ state: 'visible', timeout: 10000 });
-  assert.equal(await page.locator('#qc-open').isVisible(), true);
   assert.equal(await page.locator('#qc-code').isVisible(), true);
   assert.equal(await page.locator('#qc-share').isVisible(), true);
   await page.locator('#qc-close').click();
   await page.locator('#qc-dialog').waitFor({ state: 'hidden' });
-  await record('Start screen offers the one-button Remote by code launcher (join by code + share motor and camera); header button stays visible');
-
+  await record('Desktop starts in Live; Remote by code opens from Settings');
+  await setting('tab-controller');
   await page.locator('#btn-connect').click();
   await page.locator('#native-serial-dialog').waitFor({ state: 'visible' });
   await page.locator('#native-serial-cancel').click();
@@ -98,7 +109,7 @@ async function record(name) {
   for (const id of ['btn-connect-ble', 'btn-phone-remote', 'btn-share-control', 'btn-connect-code']) {
     assert.equal(await page.locator('#' + id).count(), 0, id + ' removed');
   }
-  assert.equal(await page.locator('#qc-open').isVisible(), true);
+  assert.equal(await page.locator('#view-settings [data-target=qc-open]').count(), 1);
   await record('Bluetooth and duplicate share buttons are gone; Remote by code is the one entry point');
 
   await page.locator('#btn-demo').click();
@@ -122,9 +133,10 @@ async function record(name) {
   await page.keyboard.press('Escape');
   await page.locator('#btn-bluetooth-on').click();
   assert.match(await page.locator('#console-output .command').last().innerText(), /diag ble on/);
-  await page.locator('#btn-app-updates').click();
+  await setting('btn-app-updates');
   assert.equal(await page.locator('#desktop-updates-dialog').isVisible(), true);
   await page.locator('#desktop-update-close').click();
+  await setting('tab-controller');
   await record('Native auto-ready jog/keyboard, Bluetooth initialization and update panel work');
 
   assert.equal(await page.locator('#btn-bluetooth-check').isVisible(), true);
@@ -153,12 +165,16 @@ async function record(name) {
   await page.locator('#btn-demo').click();
   await record('Update preparation closes the active session itself instead of requiring a manual disconnect');
 
-  for (const view of ['console', 'camera', 'team', 'guide', 'controller']) {
-    await page.locator('#tab-' + view).click();
+  for (const view of ['console', 'camera', 'activity', 'team', 'guide', 'controller']) {
+    if (['camera', 'activity'].includes(view)) {
+      await page.locator('#tab-' + view).click();
+    } else {
+      await setting('tab-' + view);
+    }
     assert.equal(await page.locator('#view-' + view).isVisible(), true);
   }
   assert.equal(await page.locator('#tab-sfx, #view-sfx, .sfx-card').count(), 0);
-  await page.locator('#tab-camera').click();
+  await setting('.live-settings');
   await page.locator('#camera-mode-select').selectOption('auto');
   await page.locator('#btn-camera-start').click();
   await page.waitForFunction(() => document.getElementById('camera-preview').readyState >= 2, { timeout: 15000 });
@@ -166,7 +182,7 @@ async function record(name) {
   await record('Camera preview works with synthetic device; all workspaces load and the removed Sound FX tab is gone');
 
   // 1.10.0: Talk & listen in the packaged app with the demo AIRIZ (no microphone or hardware, muted).
-  await page.locator('#tab-controller').click();
+  await setting('tab-controller');
   await page.waitForFunction(() => window.AirizVoice && window.AirizVoice.state.mode === 'demo', null, { timeout: 15000 });
   await page.evaluate(() => {
     window.AirizVoiceDemoSpeed = 8;
@@ -201,7 +217,7 @@ async function record(name) {
   }
   await record('Talk & listen works with the demo AIRIZ: a message plays' + (audioOutput ? ' and Listen plays the demo microphone' : ' (no sound device: Listen skipped)'));
 
-  await page.locator('#tab-controller').click();
+  await setting('tab-controller');
   const logPath = path.join(profile, 'native-export-check.txt');
   await app.evaluate(({ session }, destination) => {
     globalThis.__exportState = null;
@@ -219,7 +235,7 @@ async function record(name) {
   assert.match(fs.readFileSync(logPath, 'utf8'), /diag motor pan forward/);
   await record('Native log export writes a real file to the explicitly selected test directory');
   await page.locator('#btn-disconnect').click();
-  await page.locator('#theme-toggle').click();
+  await setting('theme-toggle');
   await page.evaluate(() => {
     localStorage.setItem('airiz.macros.v1', JSON.stringify([
       { id: 'native-persistence', name: 'Native persistence check', desc: 'test', params: [], steps: [] }
@@ -235,18 +251,17 @@ async function record(name) {
   assert.equal(await page.evaluate(() => document.getElementById('i18n-dialog')?.open === true), false);
   page.on('pageerror', error => errors.push(error.message));
   await page.waitForFunction(() => window.AirizConsole);
-  await page.locator('#qc-dialog').waitFor({ state: 'visible', timeout: 10000 });
-  await page.locator('#qc-close').click();
-  await record('Remote by code launcher opens again on the next app start');
+  await checkLiveHome();
+  await record('Live opens again on the next app start');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
-  await page.locator('#tab-console').click();
+  await setting('tab-console');
   assert.match(await page.locator('#macro-select').innerText(), /Native persistence check/);
   await page.context().route('https://**/*', route => route.abort());
   await page.context().route('http://**/*', route => route.abort());
   await page.reload();
   await page.waitForFunction(() => window.AirizConsole);
-  await page.locator('#qc-dialog').waitFor({ state: 'visible', timeout: 10000 });
-  await page.locator('#qc-close').click();
+  await checkLiveHome();
+  await setting('tab-controller');
   await page.locator('#btn-demo').click();
   await page.locator('[data-jog="pan-fwd"]').click();
   assert.match(await page.locator('#console-output').innerText(), /diag motor pan forward 2 1/);
@@ -266,8 +281,9 @@ async function record(name) {
   await page.evaluate(() => { window.AirizConsole = window.__originalApi; });
   await record('Active-device close warning defaults to keeping the app open; it never claims to stop a motor');
 
-  await page.locator('#theme-toggle').click();
-  await page.locator('#theme-toggle').click();
+  await setting('theme-toggle');
+  await setting('theme-toggle');
+  await setting('tab-controller');
   await page.locator('#btn-demo').click();
   await page.locator('[data-jog="pan-fwd"]').click();
   await page.waitForTimeout(4700);

@@ -105,6 +105,136 @@ function isCameraWindowUrl(url) {
   }
 }
 
+// Read-only, account-wide storage. Never expose Cloudflare credentials to the renderer.
+let r2Pending;
+let r2Snapshot;
+function parseStorageTier(tier) {
+  if (!tier) return null;
+  let total = 0;
+  for (const group of [tier.published, tier.uploaded]) {
+    if (!group) return null;
+    for (const size of [group.payloadSize, group.metadataSize]) {
+      if (!Number.isSafeInteger(size) || size < 0) return null;
+      total += size;
+    }
+  }
+  return total;
+}
+
+async function readStorage() {
+  const account = process.env.AIRIZ_R2_ACCOUNT_ID;
+  const token = process.env.AIRIZ_R2_METRICS_TOKEN;
+  if (!account || !token || !/^[0-9a-f]{32}$/i.test(account)) {
+    const audit = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).r2DisabledCheckedAt;
+    return audit ? { status: 'disabled', checked: audit, snapshot: true } : { status: 'unconfigured' };
+  }
+  try {
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${account}/r2/metrics`;
+    const response = await require('electron').net.fetch(endpoint, {
+      method: 'GET',
+      redirect: 'error',
+      credentials: 'omit',
+      signal: AbortSignal.timeout(10000),
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    const data = await response.json();
+    const checked = Date.now();
+    if (data.errors?.some(error => error.code === 10042)) return { status: 'disabled', checked };
+    if (!response.ok || !data.success) return { status: 'unavailable' };
+    const standard = parseStorageTier(data.result?.standard);
+    const infrequent = parseStorageTier(data.result?.infrequentAccess);
+    if (standard === null || infrequent === null) return { status: 'unavailable' };
+    return { status: 'ok', standard, infrequent, checked };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
+// Cloud-only loop. One private bucket, one recorder, no local file fallback.
+const LOOP_CAP = 8000000000;
+const LOOP_RESERVE = 64000000;
+const LOOP_PREFIX = 'airiz-live-v1-';
+const LOOP_KEY = /^airiz-live-v1-\d{13}-[0-9a-f-]{36}\.webm$/;
+const LOOP_BUCKET = 'airiz-ziris-loop';
+let loopBusy = false;
+let loopLastAttempt = 0;
+
+function loopConfigured() {
+  return process.env.AIRIZ_R2_LOOP_BUCKET === LOOP_BUCKET &&
+    !!process.env.AIRIZ_R2_LOOP_TOKEN && !!process.env.AIRIZ_R2_METRICS_TOKEN &&
+    /^[0-9a-f]{32}$/i.test(process.env.AIRIZ_R2_ACCOUNT_ID || '');
+}
+
+async function loopRequest(method, suffix, body) {
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${process.env.AIRIZ_R2_ACCOUNT_ID}/r2/buckets/${LOOP_BUCKET}/objects`;
+  const headers = { Authorization: 'Bearer ' + process.env.AIRIZ_R2_LOOP_TOKEN };
+  if (body) headers['Content-Type'] = 'video/webm';
+  const response = await require('electron').net.fetch(endpoint + suffix, {
+    method, headers, body, credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(75000)
+  });
+  if (!response.ok) throw new Error('Cloud request failed');
+  if (method === 'DELETE' && response.status === 204) return {};
+  const data = await response.json();
+  if (data.success !== true) throw new Error('Cloud response unavailable');
+  return data;
+}
+
+async function loopInventory() {
+  const response = await loopRequest('GET', '?prefix=' + LOOP_PREFIX + '&per_page=1000');
+  if (!Array.isArray(response.result) || response.result_info?.is_truncated !== false) {
+    throw new Error('Incomplete inventory');
+  }
+  const objects = response.result.filter(item => LOOP_KEY.test(item.key));
+  if (objects.some(item => !Number.isSafeInteger(item.size) || item.size <= 0)) throw new Error('Missing clip size');
+  return objects.sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function retentionPlan(standard, objects, incoming) {
+  const total = objects.reduce((sum, item) => sum + item.size + 4096, 0);
+  const used = Math.max(standard, total);
+  const peak = used + incoming + 4096;
+  if (!Number.isSafeInteger(peak) || incoming <= 0 || incoming + 4096 > LOOP_RESERVE || peak > LOOP_CAP) return null;
+  const remove = [];
+  let projected = peak;
+  for (const item of objects) {
+    if (projected <= LOOP_CAP - LOOP_RESERVE) break;
+    if (!LOOP_KEY.test(item.key)) continue;
+    remove.push(item.key);
+    projected -= item.size;
+  }
+  if (projected > LOOP_CAP - LOOP_RESERVE || remove.length > 8) return null;
+  return remove;
+}
+
+async function storeLoopClip(bytes, start) {
+  if (!loopConfigured() || loopBusy || !(bytes instanceof Uint8Array) || !bytes.length ||
+      bytes.length > LOOP_RESERVE - 4096 || !Number.isSafeInteger(start) ||
+      start > Date.now() || Date.now() - start > 600000 || Date.now() - loopLastAttempt < 30000) {
+    return { ok: false, reason: 'Recorder unavailable' };
+  }
+  loopBusy = true;
+  loopLastAttempt = Date.now();
+  try {
+    const reading = await readStorage();
+    if (reading.status !== 'ok') return { ok: false, reason: 'Storage check failed' };
+    const objects = await loopInventory();
+    const remove = retentionPlan(reading.standard, objects, bytes.length);
+    if (!remove) return { ok: false, reason: 'Not enough verified space within the 8 GB ceiling' };
+    const key = LOOP_PREFIX + start + '-' + require('node:crypto').randomUUID() + '.webm';
+    const upload = await loopRequest('PUT', '/' + key, bytes);
+    if (upload.result?.key !== key || Number(upload.result.size) !== bytes.length || !upload.result.etag) {
+      return { ok: false, reason: 'Upload could not be verified' };
+    }
+    for (const oldKey of remove) await loopRequest('DELETE', '/' + oldKey);
+    r2Snapshot = null;
+    return { ok: true, count: objects.length + 1 - remove.length };
+  } catch {
+    return { ok: false, reason: 'Check R2 access, storage and network' };
+  } finally {
+    loopBusy = false;
+  }
+}
+
 function trustedSender(event) {
   return mainWindow && event.sender === mainWindow.webContents
     && event.senderFrame === mainWindow.webContents.mainFrame
@@ -438,6 +568,25 @@ async function createWindow() {
     });
   }
 
+  ipcMain.handle('airiz:loop-configured', event => {
+    if (!trustedSender(event)) throw new Error('Untrusted sender');
+    return loopConfigured();
+  });
+  ipcMain.handle('airiz:loop-save', (event, bytes, start) => {
+    if (!trustedSender(event)) throw new Error('Untrusted sender');
+    return storeLoopClip(bytes, start);
+  });
+  ipcMain.handle('airiz:r2-storage', async event => {
+    if (!trustedSender(event)) throw new Error('Untrusted sender');
+    if (r2Snapshot && Date.now() - r2Snapshot.time < 30000) return r2Snapshot.data;
+    if (!r2Pending) {
+      r2Pending = readStorage().then(data => {
+        r2Snapshot = { time: Date.now(), data };
+        return data;
+      }).finally(() => { r2Pending = null; });
+    }
+    return r2Pending;
+  });
   ipcMain.handle('airiz:app-info', event => {
     if (!trustedSender(event)) throw new Error('Untrusted sender');
     return { version: app.getVersion(), platform: process.platform, packaged: app.isPackaged, offline: true, portable: !!process.env.PORTABLE_EXECUTABLE_FILE };

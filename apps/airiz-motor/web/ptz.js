@@ -983,6 +983,62 @@
     });
   });
 
+  // Live and fullscreen use the same finite, limit-checked moves as the hold pad.
+  if ($('live-view')) {
+    const pad = document.querySelector('.live-pad');
+    const keys = {
+      ArrowUp: 'rising:1', ArrowDown: 'rising:-1',
+      ArrowLeft: 'pan:1', ArrowRight: 'pan:-1'
+    };
+    let activeArrow = null;
+    function releaseArrow() {
+      if (!activeArrow) return;
+      const { button } = activeArrow;
+      activeArrow = null;
+      if (hold?.button === button) endHold();
+    }
+    function liveKeysAllowed() {
+      return !$('view-camera').hidden && !document.hidden && document.hasFocus()
+        && !document.querySelector('dialog[open]') && !privacy.on
+        && $('arm-jog').checked && $('keyboard-toggle').getAttribute('aria-pressed') === 'true'
+        && connected() && !api.getStatus().macroRunning;
+    }
+    for (const [key, command] of Object.entries(keys)) {
+      const button = pad.querySelector(`[data-hold="${command}"]`);
+      button.setAttribute('aria-keyshortcuts', key);
+    }
+    document.addEventListener('keydown', event => {
+      if (!event.isTrusted || !Object.hasOwn(keys, event.key)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.isComposing) return;
+      if (event.defaultPrevented || event.target.closest('input,textarea,select,[contenteditable],.side-nav,[role="slider"],video[controls]')) return;
+      if (!liveKeysAllowed()) return;
+      const button = pad.querySelector(`[data-hold="${keys[event.key]}"]`);
+      if (!button || button.disabled) return;
+      event.preventDefault();
+      if (event.repeat || activeArrow || hold) return;
+      cancelFollow();
+      activeArrow = { key: event.key, button };
+      startHold(button).catch(releaseArrow);
+    });
+    document.addEventListener('keyup', event => {
+      if (event.key === activeArrow?.key) releaseArrow();
+    }, true);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' || event.key === 'Tab') releaseArrow();
+    }, true);
+    window.addEventListener('blur', releaseArrow);
+    window.addEventListener('pagehide', releaseArrow);
+    document.addEventListener('pointerdown', releaseArrow, true);
+    document.addEventListener('visibilitychange', releaseArrow);
+    document.addEventListener('fullscreenchange', releaseArrow);
+    const guard = new MutationObserver(() => {
+      if (activeArrow && (!liveKeysAllowed() || activeArrow.button.disabled)) releaseArrow();
+    });
+    guard.observe($('view-camera'), { attributes: true, attributeFilter: ['hidden'] });
+    guard.observe($('keyboard-toggle'), { attributes: true, attributeFilter: ['aria-pressed'] });
+    guard.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+  }
+
   function setMode(mode) {
     const wasZones = view.mode === 'zones';
     if (wasZones && mode !== 'zones') {
@@ -1732,7 +1788,60 @@
     detection.consecutive = 0;
   }
 
+  // Follow-only mode is intentionally session-local: no event capture, siren or sharing.
+  let followOnly = false;
+  let lastFollowAt = 0;
+  let automaticMove = false;
+  function followsMotion() {
+    return detection.armed && (followOnly || store.detect.track);
+  }
+  function canFollow() {
+    return connected() && !privacy.on && !api.getStatus().macroRunning &&
+      !!api.getCameraStream() && (!$('arm-jog') || $('arm-jog').checked);
+  }
+  function displayFollow() {
+    const button = $('live-follow');
+    if (!button) return;
+    const active = followsMotion();
+    button.disabled = !active && !canFollow();
+    button.textContent = active ? 'Stop following' : 'Follow motion';
+    button.setAttribute('aria-pressed', String(active));
+    $('follow-status').textContent = !active ? '' : !canFollow() ? 'Paused' :
+      !core.isWithinSchedule(new Date(), store.detect.from, store.detect.to) ? 'Outside active hours' :
+      Date.now() - lastFollowAt < 2500 ? 'Panning' : 'Watching for motion';
+  }
+  function cancelFollow() {
+    if (!followsMotion()) return;
+    stopTracking();
+    if (followOnly) setArmed(false);
+    else if ($('ptz-act-track').checked) $('ptz-act-track').click();
+    displayFollow();
+  }
+  if ($('live-follow')) {
+    $('live-follow').addEventListener('click', () => {
+      if (followsMotion()) {
+        cancelFollow();
+        if (automaticMove) api.stopMotor();
+      } else if (canFollow()) {
+        if (!detection.armed) {
+          followOnly = true;
+          setArmed(true);
+        } else if (!$('ptz-act-track').checked) {
+          $('ptz-act-track').click();
+        }
+        displayFollow();
+      }
+    });
+    $('live-stop').addEventListener('click', cancelFollow, true);
+    $('btn-stop-motor').addEventListener('click', cancelFollow, true);
+    setInterval(displayFollow, 500);
+  }
+
   function setArmed(on) {
+    if (!on) {
+      followOnly = false;
+      stopTracking();
+    }
     detection.armed = !!on;
     // 1.11.8: the Windows app keeps a minimized window working while detection is armed.
     if (window.airizDesktop && typeof window.airizDesktop.setBackgroundWork === 'function') {
@@ -1763,7 +1872,7 @@
     } else if (!core.isWithinSchedule(new Date(), store.detect.from, store.detect.to)) {
       line.textContent = 'Armed, outside the active hours (' + store.detect.from + '\u2013' + store.detect.to + ').';
     } else {
-      line.textContent = extra || 'Armed and watching' + (store.detect.track ? ' with auto-tracking.' : '.');
+      line.textContent = extra || 'Armed and watching' + (followsMotion() ? ' with auto-tracking.' : '.');
     }
   }
 
@@ -1796,9 +1905,17 @@
     detection.trackedAway = false;
   }
 
+  let lastIdleAnalysis = 0;
   function analyse() {
+    // A disarmed, offscreen motion meter need not read pixels on every tick.
+    if (window.airizDesktop && !detection.armed && stage.getBoundingClientRect().top > innerHeight) {
+      if (Date.now() - lastIdleAnalysis < 1500) return;
+      lastIdleAnalysis = Date.now();
+    }
     // 1.11.8: also while the window is minimized or hidden (alerts matter most then).
-    if (!liveStream || !video.videoWidth) return;
+    const primary = $('camera-preview');
+    const source = primary?.readyState >= 2 && !primary.paused ? primary : video;
+    if (!liveStream || !source.videoWidth || source.paused || source.readyState < 2) return;
     const now = Date.now();
     // Ignore the picture while the camera itself moves (and shortly after).
     if (now < tracker.busyUntil() + SETTLE_MS) {
@@ -1806,14 +1923,14 @@
       return;
     }
     const width = ANALYSIS_WIDTH;
-    const height = Math.max(1, Math.round(ANALYSIS_WIDTH * video.videoHeight / video.videoWidth));
+    const height = Math.max(1, Math.round(ANALYSIS_WIDTH * source.videoHeight / source.videoWidth));
     const canvas = detection.canvas;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(video, 0, 0, width, height);
+    ctx.drawImage(source, 0, 0, width, height);
     const gray = core.toGray(ctx.getImageData(0, 0, width, height).data);
     const maskKey = width + 'x' + height + JSON.stringify(store.zones);
     if (detection.maskKey !== maskKey) {
@@ -1823,7 +1940,12 @@
     const previous = detection.previous;
     detection.previous = gray;
     if (!previous || previous.length !== gray.length) return;
-    const result = core.detectMotion(previous, gray, width, height, detection.mask, core.sensitivityToThresholds(store.detect.sensitivity));
+    const thresholds = core.sensitivityToThresholds(store.detect.sensitivity);
+    if (followOnly) {
+      thresholds.minFraction = Math.min(0.005, thresholds.minFraction);
+      thresholds.pixelDelta = Math.min(26, thresholds.pixelDelta);
+    }
+    const result = core.detectMotion(previous, gray, width, height, detection.mask, thresholds);
     $('ptz-motion-level').style.width = Math.min(100, Math.round(result.fraction * 1000)) + '%';
     if (!result.motion) {
       detection.consecutive = 0;
@@ -1836,30 +1958,45 @@
     detection.lastMotionAt = now;
     if (!detection.armed || privacy.on || detection.consecutive < 2) return;
     if (!core.isWithinSchedule(new Date(), store.detect.from, store.detect.to)) return;
-    if (now >= detection.nextEventAt) {
+    if (!followOnly && now >= detection.nextEventAt) {
       detection.nextEventAt = now + Math.max(3, Number(store.detect.cooldown) || 10) * 1000;
       recordEvent(result);
     }
-    if (store.detect.track) track(result);
+    if (followsMotion() && result.fraction < 0.50) track(result);
   }
 
   async function track(result) {
     if (scan.running || hold || Date.now() < tracker.busyUntil()) return;
-    const move = core.trackingMove(result.centroid, { calibration: store.calibration });
+    if (!canFollow() || automaticMove || Date.now() - lastFollowAt < 650) return;
+    const move = core.trackingMove(result.centroid, { calibration: store.calibration, deadband: 0.085 });
     if (!move) return;
+    // The default device pans forward to the left. Preserve measured calibration.
+    if (store.calibration.panStepsPerFrame === core.DEFAULT_CALIBRATION.panStepsPerFrame) {
+      move.pan = -move.pan;
+    }
     const moves = [];
     for (const axis of core.AXES) {
-      const delta = tracker.clampDelta(axis, move[axis]);
+      // During follow-only, keep the lift where the user set it. Use short pans.
+      if (followOnly && axis !== 'pan') continue;
+      const requested = followOnly ? Math.max(-100, Math.min(100, move[axis])) : move[axis];
+      const delta = tracker.clampDelta(axis, requested);
       if (delta) moves.push({ axis, delta });
     }
     if (!moves.length) return;
     detection.trackedAway = true;
     renderDetectStatus('Tracking movement\u2026');
-    await runMoves(moves, newOperation());
-    resetDetection();
+    automaticMove = true;
+    lastFollowAt = Date.now();
+    try {
+      await runMoves(moves, newOperation());
+    } finally {
+      automaticMove = false;
+      resetDetection();
+    }
   }
 
   function maybeReturnFromTracking(now) {
+    if (followOnly || !canFollow()) return;
     const wait = Math.max(5, Number(store.detect.trackReturn) || 30) * 1000;
     const due = core.trackingReturnDue({
       trackedAway: detection.trackedAway,
@@ -1893,6 +2030,7 @@
       }, 'image/jpeg', 0.9);
     }
     detection.events.unshift(event);
+    if (window.airizDesktop) window.dispatchEvent(new Event('airiz:motion'));
     for (const old of detection.events.splice(EVENT_LIMIT)) {
       if (old.photo) URL.revokeObjectURL(old.photo);
       if (old.clip) URL.revokeObjectURL(old.clip);
@@ -2450,91 +2588,105 @@
 
   // ------------------------------------------------------------------ automatic night vision
 
-  const night = { mode: null, lux: null, cameraMean: null, cameraSamples: [], busy: false };
+  const night = {
+    mode: null, lux: null, cameraMean: null, cameraSamples: [], busy: false,
+    candidate: null, votes: 0, lastSwitch: 0, lastRead: 0, warning: ''
+  };
   const CAMERA_SAMPLE_LIMIT = 6;
+  const lightCanvas = document.createElement('canvas');
+  lightCanvas.width = 48;
+  lightCanvas.height = 27;
+  const lightContext = lightCanvas.getContext('2d', { willReadFrequently: true });
 
   function nightStateText() {
-    const luxPart = Number.isFinite(night.lux) ? 'ALS ' + night.lux : 'ALS: -';
-    const camPart = Number.isFinite(night.cameraMean) ? 'cam ' + Math.round(night.cameraMean) : 'cam: -';
-    const modePart = night.mode === 'night' ? 'Night (IR)' : night.mode === 'day' ? 'Day' : 'between thresholds';
-    return luxPart + ' \u00b7 ' + camPart + ' \u00b7 ' + modePart;
+    const light = Number.isFinite(night.lux) ? 'Sensor ' + night.lux : 'Sensor unavailable';
+    const image = Number.isFinite(night.cameraMean) ? ' · Picture ' + Math.round(night.cameraMean) : '';
+    const mode = night.mode === 'night' ? 'Night (IR)' : night.mode === 'day' ? 'Day' : 'Measuring';
+    return (night.warning || mode) + ' · ' + light + image;
   }
 
-  async function applyNightMode(mode, source) {
-    if (mode === 'night') {
-      await api.sendCommand('diag ircut night');
-      await api.sendCommand('diag irled on');
-    } else if (mode === 'day') {
-      await api.sendCommand('diag irled off');
-      await api.sendCommand('diag ircut day');
+  function nightAllowed() {
+    return store.night.auto && !privacy.on && connected() && !api.getStatus().macroRunning;
+  }
+
+  async function applyNightMode(mode) {
+    const commands = mode === 'night' ? ['diag ircut night', 'diag irled on']
+      : ['diag irled off', 'diag ircut day'];
+    for (const command of commands) {
+      if (!nightAllowed() || !await api.sendCommand(command)) {
+        night.warning = 'Switch incomplete · retrying';
+        return;
+      }
     }
     night.mode = mode;
-    status(source === 'camera'
-      ? 'Night mode: scene is dark in the camera picture (auto).'
-      : source === 'als'
-        ? 'Night mode: the light sensor reported dark (auto).'
-        : 'Night mode: back to day (auto).');
-    $('ptz-night-state').textContent = nightStateText();
+    night.lastSwitch = Date.now();
+    night.cameraSamples = [];
+    night.cameraMean = null;
+    night.warning = '';
+    status(mode === 'night' ? 'Auto night commands sent.' : 'Auto day commands sent.');
+    window.dispatchEvent(new CustomEvent('airiz:lighting', { detail: mode }));
   }
 
   async function nightTick() {
-    if (!store.night.auto || night.busy || !connected() || api.getStatus().macroRunning) return;
+    if (night.busy || !nightAllowed()) return;
     night.busy = true;
     try {
-      const info = await query('diag als value');
-      const alsNumber = info && info.number !== null ? info.number : NaN;
-      night.lux = Number.isFinite(alsNumber) ? alsNumber : null;
-      const camera = store.night.camera ? { mean: night.cameraMean } : { mean: NaN };
-      const decision = core.combinedNightDecision({ number: alsNumber }, camera, night.mode, store.night);
-      if (decision && decision.mode !== night.mode) {
-        await applyNightMode(decision.mode, decision.source);
-      } else {
-        $('ptz-night-state').textContent = nightStateText();
-      }
-      if (!info || info.number === null) {
-        $('ptz-night-state').textContent = (Number.isFinite(night.cameraMean) ? 'ALS did not answer \u00b7 ' : 'ALS did not answer \u00b7 ') + nightStateText().replace(/^ALS[^\u00b7]*\u00b7 /, '');
-      }
-    } finally {
-      night.busy = false;
-    }
-  }
-  setInterval(nightTick, 15000);
-
-  async function cameraNightSample() {
-    if (!store.night.auto || !store.night.camera || night.busy || !connected() || api.getStatus().macroRunning) return;
-    const stream = api.getCameraStream();
-    if (!stream || !video.videoWidth) return;
-    try {
-      const width = ANALYSIS_WIDTH;
-      const height = Math.max(1, Math.round(ANALYSIS_WIDTH * video.videoHeight / video.videoWidth));
-      const ctx = detection.canvas.getContext('2d', { willReadFrequently: true });
-      detection.canvas.width = width;
-      detection.canvas.height = height;
-      ctx.drawImage(video, 0, 0, width, height);
-      const gray = core.toGray(ctx.getImageData(0, 0, width, height).data);
-      const mean = core.meanLuminance(gray);
-      night.cameraSamples.push(mean);
-      if (night.cameraSamples.length > CAMERA_SAMPLE_LIMIT) night.cameraSamples.shift();
-      const avg = night.cameraSamples.reduce((sum, value) => sum + value, 0) / night.cameraSamples.length;
-      night.cameraMean = avg;
-      if (night.cameraSamples.length < CAMERA_SAMPLE_LIMIT) return;
-      const decision = core.cameraDarknessDecision(avg, night.mode, {
-        darkBelow: store.night.cameraDarkBelow,
-        brightAbove: store.night.cameraBrightAbove
-      });
-      if (decision && decision !== night.mode) {
-        night.busy = true;
-        try {
-          await applyNightMode(decision, 'camera');
-        } finally {
-          night.busy = false;
-        }
-      } else {
-        $('ptz-night-state').textContent = nightStateText();
+      const info = await query('diag als value', 1800, undefined, value => Number.isFinite(value.number));
+      if (!nightAllowed()) return;
+      night.lux = Number.isFinite(info?.number) && info.number >= 0 ? info.number : null;
+      night.lastRead = Date.now();
+      const picture = store.night.camera && api.getCameraStream() && night.cameraSamples.length >= CAMERA_SAMPLE_LIMIT
+        ? night.cameraMean : null;
+      const thresholds = { ...store.night, darkBelow: store.night.cameraDarkBelow, brightAbove: store.night.cameraBrightAbove };
+      // Use separate units for the light sensor and the picture. Infrared illumination
+      // can brighten the picture at night; a dark sensor vetoes a return to day.
+      const sensor = core.nightModeDecision(night.lux, null, store.night);
+      const scene = core.cameraDarknessDecision(picture, null, thresholds);
+      let next = null;
+      if (sensor === 'night' || scene === 'night') next = 'night';
+      else if (sensor === 'day' && (picture === null || scene === 'day')) next = 'day';
+      else if (night.lux === null && scene === 'day') next = 'day';
+      if (next !== night.candidate) night.votes = 0;
+      night.candidate = next;
+      night.votes = next ? night.votes + 1 : 0;
+      if (next && next !== night.mode && night.votes >= 2 && Date.now() - night.lastSwitch >= 20000) {
+        await applyNightMode(next);
       }
     } catch (error) {
-      console.error('cameraNightSample failed:', error);
+      night.warning = 'Light check failed · retrying';
+    } finally {
+      night.busy = false;
+      if (store.night.auto) $('ptz-night-state').textContent = nightStateText();
     }
+  }
+
+  function cameraNightSample() {
+    if (!store.night.auto) return;
+    if (!nightAllowed()) {
+      night.votes = 0;
+      night.cameraSamples = [];
+      night.cameraMean = null;
+      if (!connected()) night.mode = null;
+      $('ptz-night-state').textContent = privacy.on ? 'Paused for privacy' : !connected() ? 'Connect motor' : 'Paused for macro';
+      return;
+    }
+    const preview = $('camera-preview');
+    if (store.night.camera && api.getCameraStream() && preview.readyState >= 2 && !preview.paused) {
+      try {
+        lightContext.drawImage(preview, 0, 0, 48, 27);
+        const gray = core.toGray(lightContext.getImageData(0, 0, 48, 27).data);
+        night.cameraSamples.push(core.meanLuminance(gray));
+        if (night.cameraSamples.length > CAMERA_SAMPLE_LIMIT) night.cameraSamples.shift();
+        night.cameraMean = night.cameraSamples.reduce((sum, n) => sum + n, 0) / night.cameraSamples.length;
+      } catch {
+        night.cameraSamples = [];
+        night.cameraMean = null;
+      }
+    } else {
+      night.cameraSamples = [];
+      night.cameraMean = null;
+    }
+    if (Date.now() - night.lastRead >= 4500) nightTick();
   }
   setInterval(cameraNightSample, 700);
 
@@ -2921,6 +3073,9 @@
     $('ptz-auto-night').checked = store.night.auto;
     $('ptz-auto-night').addEventListener('change', () => {
       store.night.auto = $('ptz-auto-night').checked;
+    night.votes = 0;
+    night.warning = '';
+    night.lastRead = 0;
       night.mode = null;
       night.cameraSamples = [];
       night.cameraMean = null;

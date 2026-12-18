@@ -2,6 +2,706 @@
 (() => {
   'use strict';
 
+  // Adjust the current frame only. Keep a baseline of tile brightness, never old pixels.
+  // Median change across each strip rejects moving objects covering part of the picture.
+  function correctBands(pixels, width, height, baseline) {
+    const columns = 15;
+    const strip = Math.max(4, Math.round(height / 90));
+    const changes = new Float32Array(columns);
+    const offsets = new Float32Array(Math.ceil(height / strip));
+    for (let row = 0; row < offsets.length; row++) {
+      const y0 = row * strip;
+      const y1 = Math.min(y0 + strip, height);
+      for (let col = 0; col < columns; col++) {
+        const x0 = Math.floor(col * width / columns);
+        const x1 = Math.floor((col + 1) * width / columns);
+        let sum = 0;
+        let samples = 0;
+        for (let y = y0; y < y1; y += 2) {
+          for (let x = x0; x < x1; x += 3) {
+            const p = (y * width + x) * 4;
+            sum += pixels[p] + pixels[p + 1] * 2 + pixels[p + 2];
+            samples++;
+          }
+        }
+        const level = sum / (4 * samples);
+        const index = row * columns + col;
+        const delta = (baseline[index] ?? level) - level;
+        changes[col] = delta;
+        baseline[index] = Math.abs(delta) > 14 ? level : level + 0.85 * delta;
+      }
+      changes.sort();
+      offsets[row] = Math.max(-9, Math.min(9, changes[7] * 0.92));
+    }
+    for (let y = 0; y < height; y++) {
+      const row = Math.max(0, (y + 0.5) / strip - 0.5);
+      const first = Math.floor(row);
+      const second = Math.min(first + 1, offsets.length - 1);
+      const correction = Math.round(offsets[first] + (offsets[second] - offsets[first]) * (row - first));
+      if (!correction) continue;
+      const end = (y + 1) * width * 4;
+      for (let p = y * width * 4; p < end; p += 4) {
+        pixels[p] += correction;
+        pixels[p + 1] += correction;
+        pixels[p + 2] += correction;
+      }
+    }
+  }
+
+  // AIRIZ white-paper reference. Keep black and white endpoints and map
+  // the measured paper RGB to its neutral luminance, preserving headroom.
+  const paperCurves = [136, 120, 128].map(sample =>
+    Uint8ClampedArray.from({ length: 256 }, (_, level) =>
+      level <= sample ? level * 124 / sample : 124 + (level - sample) * 131 / (255 - sample)));
+
+  function neutralizePaper(pixels) {
+    const [red, green, blue] = paperCurves;
+    for (let p = 0; p < pixels.length; p += 4) {
+      pixels[p] = red[pixels[p]];
+      pixels[p + 1] = green[pixels[p + 1]];
+      pixels[p + 2] = blue[pixels[p + 2]];
+    }
+  }
+
+  function reducePreviewFlicker(video, toolbar) {
+    if (!video.requestVideoFrameCallback) return;
+    const output = document.createElement('canvas');
+    const context = output.getContext('2d', { alpha: false, willReadFrequently: true });
+    if (!context) return;
+    output.hidden = true;
+    output.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none';
+    video.after(output);
+    const button = document.createElement('button');
+    button.className = 'btn';
+    button.title = 'Correct lighting bands in Live without blending frames. Recordings stay unchanged.';
+    toolbar.append(button);
+    const balance = document.createElement('button');
+    balance.className = 'btn';
+    balance.id = 'live-white-balance';
+    balance.type = 'button';
+    balance.title = 'AIRIZ paper correction for this Live preview only. Photos and recordings stay original.';
+    toolbar.append(balance);
+    let balanced = localStorage.getItem('airiz.1d69.0101.paper') !== 'off';
+    function isAiriz() {
+      const track = video.srcObject?.getVideoTracks?.()[0];
+      return track?.readyState === 'live' && /\(1d69:0101\)/i.test(track.label);
+    }
+    balance.onclick = () => {
+      balanced = !balanced;
+      localStorage.setItem('airiz.1d69.0101.paper', balanced ? 'on' : 'off');
+      reset();
+    };
+    const baseline = [];
+    let enabled = localStorage.getItem('airiz.correctLighting') !== 'off';
+    let pending = null;
+    let lastTime = 0;
+    function draw(now, metadata) {
+      pending = null;
+      if ((!enabled && !(balanced && isAiriz())) || video.paused || !video.srcObject || !video.videoWidth) return;
+      pending = video.requestVideoFrameCallback(draw);
+      const scale = Math.min(1, 1920 / video.videoWidth);
+      const width = Math.round(video.videoWidth * scale);
+      const height = Math.round(video.videoHeight * scale);
+      if (output.width !== width || output.height !== height) {
+        output.width = width;
+        output.height = height;
+        baseline.length = 0;
+      }
+      if (metadata.mediaTime - lastTime > 0.12) baseline.length = 0;
+      lastTime = metadata.mediaTime;
+      context.drawImage(video, 0, 0, width, height);
+      const frame = context.getImageData(0, 0, width, height);
+      if (enabled) correctBands(frame.data, width, height, baseline);
+      if (balanced && isAiriz()) neutralizePaper(frame.data);
+      context.putImageData(frame, 0, 0);
+      output.style.transform = video.style.transform;
+      output.hidden = false;
+    }
+    function reset() {
+      if (pending !== null) video.cancelVideoFrameCallback(pending);
+      pending = null;
+      baseline.length = 0;
+      output.hidden = true;
+      button.textContent = enabled ? 'Anti-flicker: on' : 'Anti-flicker: off';
+      button.setAttribute('aria-pressed', String(enabled));
+      balance.hidden = !isAiriz();
+      balance.textContent = balanced ? 'White balance: on' : 'White balance: off';
+      balance.setAttribute('aria-pressed', String(balanced));
+      const active = enabled || (balanced && isAiriz());
+      if (active && !video.paused && video.srcObject && video.readyState >= 2) {
+        draw(performance.now(), { mediaTime: video.currentTime });
+      } else if (active && video.srcObject) {
+        pending = video.requestVideoFrameCallback(draw);
+      }
+    }
+    button.type = 'button';
+    button.onclick = () => {
+      enabled = !enabled;
+      reset();
+      localStorage.setItem('airiz.correctLighting', enabled ? 'on' : 'off');
+    };
+    for (const event of ['playing', 'emptied', 'pause']) video.addEventListener(event, reset);
+    reset();
+  }
+
+  // Show connection health without putting the private code on Live.
+  function setupPhoneStatus($) {
+    const header = $('live-view').querySelector('header');
+    const open = document.createElement('button');
+    open.className = 'btn';
+    open.type = 'button';
+    open.id = 'live-phone';
+    open.textContent = 'Connect phone';
+    open.onclick = () => {
+      const remote = window.AirizRemoteControl;
+      if (remote?.hostCode) remote.openShareDialog();
+      else $('qc-open')?.click();
+    };
+    header.append(open);
+    function update() {
+      const info = window.AirizRemoteControl?.connectionHealth;
+      if (!info) return;
+      const caption = !info.sharing ? 'Connect phone'
+        : info.requests ? `Review requests (${info.requests})`
+        : info.approved ? `Phones connected: ${info.approved}`
+        : info.online ? 'Phone link ready' : 'Phone link reconnecting';
+      if (open.textContent !== caption) open.textContent = caption;
+    }
+    setInterval(update, 1500);
+  }
+
+  function setupLiveView($, api) {
+    const content = $('camera-panel-content');
+    const live = document.createElement('section');
+    live.id = 'live-view';
+    live.innerHTML = `
+      <header><h1>Live view</h1><span id="live-state" role="status">Camera off</span></header>
+      <div class="live-grid">
+        <div class="live-picture">
+          <div id="live-source"></div>
+          <div id="live-frame"></div>
+          <div id="live-actions"></div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0">
+            <button class="btn" type="button" id="live-night">Auto night: off</button>
+            <small id="live-light"></small>
+            <button type="button" id="live-follow" class="btn" aria-pressed="false" title="Move with motion in the picture, without recording or alerts">Follow motion</button>
+            <small id="follow-status" role="status"></small>
+          </div>
+        </div>
+        <aside class="live-motion">
+          <h2>Camera movement</h2>
+          <p id="live-link"></p>
+          <button class="btn" id="live-connect"></button>
+          <p id="live-tip">If the lens is down, raise it before viewing.</p>
+          <button class="btn btn-primary" id="live-rise" disabled>↑ Raise to top</button>
+          <div class="live-pad" aria-label="Hold to move">
+            <button class="btn" data-hold="rising:1" aria-label="Hold to raise">↑</button>
+            <button class="btn" data-hold="pan:1" aria-label="Hold to pan left">←</button>
+            <button class="btn btn-danger" id="live-stop" disabled>Stop</button>
+            <button class="btn" data-hold="pan:-1" aria-label="Hold to pan right">→</button>
+            <button class="btn" data-hold="rising:-1" aria-label="Hold to lower">↓</button>
+          </div>
+          <p>Hold an arrow key or button to move. Release to stop.</p>
+          <button class="btn" id="live-keys" type="button" aria-pressed="false">Arrow keys off</button>
+          <button class="btn" id="live-down" disabled>↓ Lower fully</button>
+        </aside>
+      </div>`;
+    content.prepend(live);
+    setupPhoneStatus($);
+    const video = $('camera-preview');
+    const picture = live.querySelector('.live-picture');
+    $('live-source').append($('camera-device-select').parentElement, $('btn-camera-refresh'),
+      $('btn-camera-start'), $('btn-camera-stop'));
+    $('live-frame').append(video.parentElement);
+    $('live-actions').append($('btn-camera-snapshot'), $('btn-camera-record'),
+      $('btn-camera-popout'));
+    picture.append($('camera-status'), $('camera-diagnostic'), $('camera-record-info'),
+      document.querySelector('.camera-snapshot-preview-area'));
+    document.querySelector('.camera-snapshot').hidden = true;
+    document.querySelector('.camera-recording').hidden = true;
+    const settings = document.createElement('details');
+    settings.className = 'live-settings';
+    settings.innerHTML = '<summary>Video settings · resolution, fit and display</summary>';
+    live.after(settings);
+    settings.append(content.querySelector('.camera-controls'), content.querySelector('.camera-preview-toolbar'));
+    content.querySelectorAll('.ptz-group').forEach(group => { group.open = false; });
+    $('live-actions').insertBefore(document.querySelector('[data-preview-size="fullscreen"]'), $('btn-camera-popout'));
+    reducePreviewFlicker(video, $('live-actions'));
+    $('live-night').onclick = () => $('ptz-auto-night').click();
+    $('live-keys').onclick = () => $('keyboard-toggle').click();
+    const connect = $('live-connect');
+    connect.onclick = () => $(api.getStatus().connected ? 'btn-disconnect' : 'btn-connect').click();
+    $('live-stop').onclick = () => $('btn-stop-motor').click();
+    const arrows = live.querySelectorAll('[data-hold]');
+    function label(node, value) {
+      if (node.textContent !== value) node.textContent = value;
+    }
+    function render() {
+      if ($('view-camera').hidden) return;
+      const status = api.getStatus();
+      const automatic = $('ptz-auto-night').checked;
+      label($('live-night'), automatic ? 'Auto night: on' : 'Auto night: off');
+      $('live-night').setAttribute('aria-pressed', String(automatic));
+      label($('live-light'), automatic ? $('ptz-night-state').textContent : 'Manual lighting');
+      const track = api.getCameraStream()?.getVideoTracks()[0];
+      const playing = track && !track.muted && !video.paused && video.readyState >= 2;
+      label($('live-state'), playing ? 'Live · ' + video.videoWidth + ' × ' + video.videoHeight
+        : track ? 'Waiting for video' : 'Camera off');
+      live.dataset.playing = String(!!playing);
+      $('live-tip').title = 'Full travel sends a fixed move, not a measured position.';
+      $('btn-camera-start').hidden = !!track;
+      $('btn-camera-stop').hidden = !track;
+      $('btn-camera-snapshot').disabled = !playing;
+      $('live-stop').disabled = $('btn-stop-motor').disabled;
+      connect.disabled = $(status.connected ? 'btn-disconnect' : 'btn-connect').disabled;
+      label(connect, status.connected ? 'Disconnect' : 'Connect motor');
+      label($('live-link'), status.demoMode && status.connected ? 'Demo · no hardware'
+        : status.connected ? status.transportLabel + ' connected' : 'Motor disconnected');
+      const locked = !$('arm-jog').checked;
+      const keysOn = !locked && $('keyboard-toggle').getAttribute('aria-pressed') === 'true';
+      $('live-keys').disabled = !status.connected || status.macroRunning;
+      $('live-keys').setAttribute('aria-pressed', String(keysOn));
+      label($('live-keys'), !status.connected ? 'Arrow keys · auto on connect' : keysOn ? 'Arrow keys on' : 'Enable arrow keys');
+      const privateMode = $('ptz-card').classList.contains('ptz-privacy');
+      label($('live-tip'), privateMode ? 'Privacy is on. Turn it off under Position to move.'
+        : status.connected && locked ? 'Unlock movement in Motor control.'
+        : 'If the lens is down, raise it before viewing.');
+      arrows.forEach(button => {
+        button.disabled = !status.connected || status.macroRunning || locked || privateMode;
+      });
+    }
+    render();
+    setInterval(render, 400);
+  }
+
+  // Add the arrow buttons before ptz.js binds its press-and-hold listeners.
+  if (window.airizDesktop) setupLiveView(id => document.getElementById(id), window.AirizConsole);
+
+  function organizeDesktop($, api, views) {
+    document.body.classList.add('airiz-home');
+    const nav = document.querySelector('.side-nav');
+    const container = $('view-camera').parentElement;
+    views.camera = ['Live', 'View and control your camera.'];
+    $('tab-camera').querySelector('span').textContent = 'Live';
+    const tools = ['controller', 'console', 'team', 'guide'];
+    for (const tool of tools) $('tab-' + tool).hidden = true;
+    function page(name, title, path, markup) {
+      views[name] = [title, ''];
+      nav.insertAdjacentHTML('beforeend', `<button class="nav-item" id="tab-${name}" role="tab" aria-controls="view-${name}">
+        <svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>
+        <span>${title}</span></button>`);
+      container.insertAdjacentHTML('beforeend', `<section class="hub" role="tabpanel" hidden id="view-${name}" aria-labelledby="tab-${name}">${markup}</section>`);
+    }
+    page('activity', 'Activity', 'M3 12a9 9 0 1 0 9-9 9 9 0 0 0-7 3L3 8M3 3v5h5m4-1v5l3 2', `
+      <div class="hub-title"><h1>Activity</h1><button class="btn" id="activity-export">Export CSV</button></div>
+      <p>Latest 250 events from this session. Closing the app clears this list.</p>
+      <div class="hub-filters"><input id="activity-search" type="search" class="input" placeholder="Search activity" aria-label="Search activity">
+        <select id="activity-type" class="select" aria-label="Event type"><option value="">All events</option>
+          <option>Camera</option><option>Captures</option><option>Motor</option><option>Motion</option><option>Device</option></select>
+        <span id="activity-count" role="status"></span></div>
+      <ol id="activity-log"></ol>
+      <p id="activity-empty">No matching events. Try a different search or filter.</p>`);
+    page('settings', 'Settings', 'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4h4v4H9zM14 10h4v4h-4zM7 16h4v4H7z', `
+      <div class="hub-title"><h1>Settings</h1><input type="search" class="input" id="tool-search" aria-label="Find a setting" placeholder="Find a setting or tool"></div>
+      <div class="hub-groups"></div><p id="tools-empty" hidden>No tools match that search.</p>`);
+    const sections = [
+      ['Camera', [
+        ['Video & display', 'Resolution and preview size', '.live-settings'],
+        ['Motion detection', 'Activity zones, alerts and event clips', '#ptz-detect-status'],
+        ['Position & privacy', 'Home position, presets and scanning', '#ptz-privacy-on'],
+        ['Night vision & lights', 'Automatic night mode and siren', '#ptz-auto-night']]],
+      ['Device tools', [
+        ['Motor control', 'USB, demo, jog, speed and hardware check', 'tab-controller'],
+        ['Commands & macros', 'Command library, scripts and console', 'tab-console'],
+        ['Wobble test', 'Measure camera movement', '#wobble-test'],
+        ['Session folder', 'Save pictures, video and logs', '.camera-session']]],
+      ['Sharing', [
+        ['Remote by code', 'Pair or manage a remote connection', 'qc-open'],
+        ['Team', 'Members and sharing preferences', 'tab-team']]],
+      ['Application', [
+        ['Appearance', 'Switch dark, light or system theme', 'theme-toggle'],
+        ['Language & region', 'Display language, dates and time', 'btn-language'],
+        ['Updates', 'Check the Windows version', 'btn-app-updates'],
+        ['Help & history', 'User guide and release notes', 'tab-guide']]]
+    ];
+    const settings = $('view-settings').querySelector('.hub-groups');
+    for (const [label, rows] of sections) {
+      const group = document.createElement('section');
+      group.innerHTML = `<h2>${label}</h2>`;
+      for (const [title, description, target] of rows) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.target = target;
+        button.innerHTML = `<strong>${title}</strong><small>${description}</small>`;
+        button.onclick = () => {
+          if (!/^[.#]/.test(target)) {
+            $(target)?.click();
+            return;
+          }
+          $('tab-camera').click();
+          const item = document.querySelector(target);
+          for (let node = item; node; node = node.parentElement) {
+            if (node.tagName === 'DETAILS') node.open = true;
+          }
+          const section = item.closest('.ptz-group') || item;
+          section.scrollIntoView({ block: 'start' });
+          section.querySelector('summary, button, select')?.focus({ preventScroll: true });
+        };
+        group.append(button);
+      }
+      settings.append(group);
+    }
+    $('tool-search').oninput = event => {
+      const query = event.target.value.trim().toLowerCase();
+      for (const group of settings.children) {
+        for (const button of group.querySelectorAll('button')) {
+          button.hidden = !button.textContent.toLowerCase().includes(query);
+        }
+        group.hidden = !group.querySelector('button:not([hidden])');
+      }
+      $('tools-empty').hidden = !!settings.querySelector('button:not([hidden])');
+    };
+    const back = document.createElement('button');
+    back.className = 'btn hub-back';
+    back.textContent = '← Settings';
+    back.onclick = () => $('tab-settings').click();
+    document.querySelector('.page-intro').before(back);
+    setupActivity($, api);
+    setupReplay($);
+    setupStorage($);
+  }
+
+  function setupCloudLoop($) {
+    const host = window.airizDesktop;
+    const api = window.AirizConsole;
+    const video = $('camera-preview');
+    const toggle = $('loop-enable');
+    const state = $('loop-status');
+    const indicator = document.createElement('span');
+    indicator.style.fontWeight = '600';
+    $('live-state').after(indicator);
+    let available = false;
+    let recorder = null;
+    let pending = false;
+    let fault = false;
+    let timer;
+    let last = '';
+    function report(message) {
+      state.textContent = message;
+      indicator.textContent = toggle.checked ? message : '';
+    }
+    function pause(message) {
+      fault = true;
+      report('Cloud paused · ' + message);
+      if (recorder?.state === 'recording') recorder.stop();
+    }
+    function start() {
+      if (!available || recorder || !toggle.checked || fault) return;
+      const stream = api.getCameraStream();
+      const track = stream?.getVideoTracks()[0];
+      if (!track || track.readyState !== 'live' || video.paused || video.readyState < 2) {
+        report('Cloud ready · waiting for Live');
+        return;
+      }
+      if (!/1d69:0101/i.test(track.label) || api.getStatus().demoMode) {
+        report('Cloud paused · select the Ziris USB camera');
+        return;
+      }
+      const chunks = [];
+      let bytes = 0;
+      const began = Date.now();
+      try {
+        const segment = new MediaRecorder(new MediaStream([track]), {
+          mimeType: 'video/webm;codecs=vp8', videoBitsPerSecond: 1000000
+        });
+        segment.ondataavailable = event => {
+          if (!event.data.size) return;
+          chunks.push(event.data);
+          bytes += event.data.size;
+          if (bytes > 56e6 && segment.state === 'recording') segment.stop();
+        };
+        segment.onerror = () => pause('Encoder error');
+        segment.onstop = async () => {
+          clearTimeout(timer);
+          recorder = null;
+          if (fault) return;
+          if (pending || !bytes) return pause('Upload busy or clip empty');
+          pending = true;
+          try {
+            start();
+            const data = new Uint8Array(await new Blob(chunks).arrayBuffer());
+            const reply = await host.saveLoopClip(data, began);
+            if (!reply?.ok) return pause(reply?.reason || 'Upload not confirmed');
+            last = reply.count + ' cloud clips';
+            if (recorder && !fault) report('● Cloud recording · ' + last);
+            window.dispatchEvent(new Event('airiz:storage-changed'));
+          } catch {
+            pause('Upload failed');
+          } finally {
+            pending = false;
+          }
+        };
+        segment.start(1000);
+        recorder = segment;
+        report('● Cloud recording' + (last ? ' · ' + last : ''));
+        timer = setTimeout(() => {
+          if (segment.state === 'recording') segment.stop();
+        }, 300000);
+      } catch {
+        pause('Video encoder unavailable');
+      }
+    }
+    toggle.onchange = () => {
+      fault = false;
+      localStorage.setItem('airiz.cloud.loop', toggle.checked ? 'on' : 'off');
+      if (toggle.checked) start();
+      else {
+        report('Cloud recording off');
+        if (recorder?.state === 'recording') recorder.stop();
+      }
+    };
+    video.addEventListener('playing', start);
+    video.addEventListener('emptied', () => {
+      if (recorder?.state === 'recording') recorder.stop();
+    });
+    host.loopConfigured?.().then(configured => {
+      available = configured === true;
+      toggle.disabled = !available;
+      if (!available) return;
+      toggle.checked = localStorage.getItem('airiz.cloud.loop') === 'on';
+      if (toggle.checked) start();
+      else report('Cloud recording off');
+    }).catch(() => report('Cloud connection unavailable'));
+  }
+
+  function setupStorage($) {
+    const activity = $('view-activity');
+    activity.querySelector('.hub-title').insertAdjacentHTML('afterend', `
+      <section class="live-settings" aria-label="Cloudflare storage" id="r2-card">
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+          <strong>Cloudflare R2 · Entire account</strong>
+          <span id="r2-state" role="status">Checking storage…</span>
+          <button id="r2-refresh" class="btn" style="margin-left:auto">Refresh</button>
+        </div>
+        <progress id="r2-usage" max="10000000000" aria-label="Standard storage vs 10 GB reference" style="width:100%;margin-top:10px" hidden></progress>
+        <p id="r2-detail"></p>
+        <p id="r2-headroom">Remaining storage unknown</p>
+        <small id="r2-updated"></small>
+        <div style="margin-top:12px;display:flex;gap:16px;flex-wrap:wrap">
+          <label><input type="checkbox" id="loop-enable" disabled> Auto-record to R2</label>
+          <strong id="loop-status">Off · cloud setup required</strong>
+        </div>
+        <p>5-minute clips · 1 Mbps target · oldest AIRIZ clips rotate first. Up to 211 clips (17 h 35 min) with no other usage. Keep AIRIZ and Live running.</p>
+      </section>`);
+    setupCloudLoop($);
+    const refresh = $('r2-refresh');
+    const bar = $('r2-usage');
+    const gb = bytes => (bytes / 1e9).toFixed(3) + ' GB';
+    let busy = false;
+    async function update() {
+      if (busy || activity.hidden || document.hidden) return;
+      busy = true;
+      refresh.disabled = true;
+      let reading;
+      try {
+        reading = await window.airizDesktop.readStorage();
+      } catch {
+        reading = null;
+      }
+      const valid = reading?.status === 'ok' && Number.isFinite(reading.standard) && Number.isFinite(reading.infrequent);
+      bar.hidden = !valid;
+      const stamp = reading?.checked ? new Date(reading.checked).toLocaleString() : '';
+      if (valid) {
+        const warning = reading.standard >= 8e9;
+        const left = Math.max(0, 8e9 - reading.standard - 64e6);
+        const clips = Math.floor(left / 37504096);
+        const minutes = clips * 5;
+        $('r2-headroom').textContent = `${gb(left)} left before rotation · about ${clips} more clips (${Math.floor(minutes/60)} h ${minutes%60} min) at 1 Mbps`;
+        bar.value = reading.standard;
+        bar.style.accentColor = warning ? '#df9018' : 'var(--color-accent)';
+        $('r2-state').textContent = gb(reading.standard) + ' Standard' + (warning ? ' · 8 GB warning reached' : '');
+        $('r2-detail').textContent = 'Infrequent Access: ' + gb(reading.infrequent) + ' (billed separately). 10 GB reference only; billing uses GB-months. No hard cap.';
+      } else {
+        $('r2-headroom').textContent = 'Remaining storage unknown';
+        $('r2-state').textContent = reading?.status === 'disabled' ? 'Not enabled at last check' : 'Usage unavailable';
+        $('r2-detail').textContent = reading?.status === 'disabled' ? 'Cloudflare reported that R2 is not enabled. No storage amount available.'
+          : 'Check the read-only Cloudflare connection. Free space is unknown.';
+      }
+      $('r2-updated').textContent = (stamp ? 'Checked ' + stamp + ' · ' : '') +
+        (reading?.snapshot || reading?.status === 'unconfigured' ? 'Live metrics not connected' : 'Checks every 5 minutes while visible · Metrics may lag');
+      refresh.hidden = !!reading?.snapshot || reading?.status === 'unconfigured';
+      refresh.disabled = false;
+      busy = false;
+    }
+    new MutationObserver(update).observe(activity, { attributes: true, attributeFilter: ['hidden'] });
+    document.addEventListener('visibilitychange', update);
+    window.addEventListener('airiz:storage-changed', update);
+    refresh.onclick = update;
+    setInterval(update, 300000);
+  }
+
+  function setupReplay($) {
+    $('view-activity').querySelector('.hub-title').insertAdjacentHTML('afterend', `
+      <section class="live-settings" aria-label="Local recordings">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <strong>Recordings</strong>
+          <button class="btn" id="choose-videos">Open videos</button>
+          <input hidden multiple type="file" accept="video/webm,video/mp4" id="local-clips">
+          <select aria-label="Recording" class="select" id="clip-list" style="max-width:50%" hidden></select>
+        </div>
+        <p id="clip-message" role="status">Use Record in Live. Open saved videos here to replay them by local time.</p>
+        <div id="replay-controls" hidden>
+          <video id="replay-player" controls playsinline preload="metadata" style="width:100%;max-height:40vh;background:#10191c;border-radius:10px"></video>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px">
+            <label>Start <input id="clip-start" type="datetime-local" step="1" class="input" style="width:auto"></label>
+            <label>Go to <input id="clip-target" type="datetime-local" step="1" class="input" style="width:auto"></label>
+            <button class="btn" id="clip-jump">Jump</button>
+            <a class="btn" id="clip-save">Save a copy</a>
+            <output id="clip-clock"></output>
+          </div>
+        </div>
+      </section>`);
+    const player = $('replay-player');
+    const list = $('clip-list');
+    const start = $('clip-start');
+    const target = $('clip-target');
+    const message = $('clip-message');
+    let files = [];
+    let url;
+    const localTime = date => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+    function clock() {
+      const epoch = Date.parse(start.value);
+      $('clip-clock').textContent = Number.isFinite(epoch)
+        ? new Date(epoch + player.currentTime * 1000).toLocaleString() : '';
+    }
+    function openClip() {
+      const file = files[list.selectedIndex];
+      if (!file) return;
+      player.pause();
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(file);
+      $('clip-save').href = url;
+      $('clip-save').download = file.name;
+      const match = file.name.match(/^(?:record|airiz-rec)-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
+      start.value = match ? localTime(new Date(+match[1], +match[2]-1, +match[3], +match[4], +match[5], +match[6])) : '';
+      target.value = start.value;
+      message.textContent = match ? 'Start time from the filename. Adjust it if needed.' : 'Enter the recording start time to use clock-time replay.';
+      $('replay-controls').hidden = false;
+      player.src = url;
+      player.load();
+    }
+    $('choose-videos').onclick = () => $('local-clips').click();
+    $('local-clips').onchange = event => {
+      const selected = Array.from(event.target.files);
+      if (!selected.length) return;
+      files = selected.sort((a,b) => b.name.localeCompare(a.name));
+      list.replaceChildren(...files.map((file, i) => new Option(file.name, String(i))));
+      list.hidden = false;
+      list.selectedIndex = 0;
+      openClip();
+    };
+    list.onchange = openClip;
+    player.ontimeupdate = clock;
+    start.onchange = clock;
+    player.onerror = () => { message.textContent = 'Could not play this video. Try a completed AIRIZ recording.'; };
+    player.onloadedmetadata = () => {
+      if (!Number.isFinite(player.duration)) {
+        // MediaRecorder WebM files may omit duration until the final packet is read.
+        player.addEventListener('seeked', () => { player.currentTime = 0; }, { once: true });
+        player.currentTime = 1e9;
+      }
+    };
+    $('clip-jump').onclick = () => {
+      const offset = (Date.parse(target.value) - Date.parse(start.value)) / 1000;
+      if (!Number.isFinite(offset) || offset < 0 || offset >= player.duration || !player.readyState) {
+        message.textContent = 'Choose a time within this clip, or open a different recording.';
+        return;
+      }
+      player.currentTime = offset;
+      message.textContent = 'Playing from ' + new Date(Date.parse(target.value)).toLocaleString();
+      player.play().catch(() => { message.textContent = 'Press Play to continue.'; });
+    };
+    new MutationObserver(() => {
+      if ($('view-activity').hidden) player.pause();
+    }).observe($('view-activity'), { attributes: true, attributeFilter: ['hidden'] });
+  }
+
+  function setupActivity($, api) {
+    // Only fixed labels. Never retain raw serial output, images or pairing codes here.
+    const recent = [];
+    function record(type, label) {
+      recent.unshift({ at: new Date(), type, label });
+      if (recent.length > 250) recent.pop();
+      if (!$('view-activity').hidden) render();
+    }
+    function matching() {
+      const query = $('activity-search').value.trim().toLowerCase();
+      const type = $('activity-type').value;
+      return recent.filter(row => (!type || type === row.type)
+        && `${row.type} ${row.label} ${row.at.toLocaleTimeString()}`.toLowerCase().includes(query));
+    }
+    function render() {
+      const rows = matching();
+      $('activity-count').textContent = rows.length + (rows.length === 1 ? ' event' : ' events');
+      $('activity-empty').hidden = !!rows.length;
+      $('activity-export').disabled = !rows.length;
+      $('activity-log').replaceChildren(...rows.map(row => {
+        const item = document.createElement('li');
+        const stamp = document.createElement('time');
+        stamp.dateTime = row.at.toISOString();
+        stamp.textContent = row.at.toLocaleTimeString();
+        const tag = document.createElement('span');
+        tag.textContent = row.type;
+        item.append(stamp, tag, row.label);
+        return item;
+      }));
+    }
+    $('tab-activity').addEventListener('click', render);
+    $('activity-search').oninput = render;
+    $('activity-type').onchange = render;
+    $('activity-export').onclick = () => {
+      const rows = matching().map(row => [row.at.toISOString(), row.type, row.label].join(','));
+      const link = document.createElement('a');
+      link.download = 'AIRIZ-activity.csv';
+      link.href = URL.createObjectURL(new Blob(['Time (UTC),Type,Event\r\n' + rows.join('\r\n')], { type: 'text/csv' }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    };
+    const captures = new Map([['snapshot', 'Picture taken'], ['still capture', 'Full resolution photo captured'],
+      ['record start', 'Recording started'], ['record ended', 'Recording stopped']]);
+    window.addEventListener('airiz:capture', event => {
+      if (captures.has(event.detail)) record('Captures', captures.get(event.detail));
+    });
+    window.addEventListener('airiz:lighting', event => {
+      record('Camera', event.detail === 'night' ? 'Auto night commands sent' : 'Auto day commands sent');
+    });
+    window.addEventListener('airiz:motion', () => record('Motion', 'Motion detected'));
+    let lastConnection = '';
+    const syncConnection = () => {
+      const state = api.getStatus();
+      const status = state.connected ? (state.demoMode ? 'Demo connected' : 'Motor connected') : 'Motor disconnected';
+      if (lastConnection !== status) record('Device', status);
+      lastConnection = status;
+    };
+    new MutationObserver(syncConnection).observe($('connection-status'), { childList: true, attributes: true });
+    syncConnection();
+    let streaming = false;
+    $('camera-preview').addEventListener('playing', () => {
+      if (!streaming) record('Camera', 'Live view started');
+      streaming = true;
+    });
+    $('camera-preview').addEventListener('emptied', () => {
+      if (streaming) record('Camera', 'Live view ended');
+      streaming = false;
+    });
+    api.onCommandSent(command => {
+      const match = /^diag motor (pan|rising) (forward|reverse)\b/.exec(command);
+      const prefix = api.getStatus().demoMode ? 'Demo: ' : '';
+      if (match) record('Motor', prefix + (match[1] === 'pan' ? 'Pan' : 'Lift') + ' command sent · ' + match[2]);
+      if (/^echo 0 > .*motor\/status$/.test(command)) record('Motor', prefix + 'Stop sent');
+    });
+  }
+
   function initDashboard() {
     const $ = (id) => document.getElementById(id);
     const api = window.AirizConsole;
@@ -14,6 +714,7 @@
       team: ['Ziris PTB team', 'Owner Juwen Lie with co-admins. Members post share codes to the Ziris PTB Teams chat automatically.'],
       guide: ['Guide & history', 'How to use every part of the AIRIZ console, and how it was built.']
     };
+    if (window.airizDesktop) organizeDesktop($, api, views);
     const commandDefinitions = new Map(
       window.AIRIZ_COMMANDS.groups.flatMap((group) => group.commands).map((command) => [command.id, command])
     );
@@ -315,6 +1016,10 @@
         probe.last = null;
         return null;
       }
+      const primary = $('camera-preview');
+      if (window.airizDesktop && primary.srcObject === stream) {
+        return primary.readyState >= 2 && primary.videoWidth ? primary : null;
+      }
       if (!probe.video) {
         const video = document.createElement('video');
         video.muted = true;
@@ -337,8 +1042,10 @@
       if (!video || !core) return null;
       const height = Math.max(1, Math.round(width * video.videoHeight / video.videoWidth));
       if (!probe.canvas) probe.canvas = document.createElement('canvas');
-      probe.canvas.width = width;
-      probe.canvas.height = height;
+      if (probe.canvas.width !== width || probe.canvas.height !== height) {
+        probe.canvas.width = width;
+        probe.canvas.height = height;
+      }
       const context = probe.canvas.getContext('2d', { willReadFrequently: true });
       context.drawImage(video, 0, 0, width, height);
       return core.toGray(context.getImageData(0, 0, width, height).data);
@@ -467,12 +1174,19 @@
     function unlockJog() {
       armed = api.getStatus().connected;
       $('arm-jog').checked = armed;
-      setKeyboard(armed && localStorage.getItem('airiz.keyboard.enabled') !== '0');
+      // On desktop a fresh connection starts with arrows ready. A manual lock still wins.
+      setKeyboard(armed && (!!window.airizDesktop || localStorage.getItem('airiz.keyboard.enabled') !== '0'));
       updateAvailability();
     }
 
     function updateAvailability() {
       const status = api.getStatus();
+      const liveMotion = currentView === 'camera' && window.airizDesktop && status.connected && armed
+        && !status.macroRunning && !busy && !$('ptz-card').classList.contains('ptz-privacy');
+      if (window.airizDesktop) {
+        $('live-rise').disabled = !liveMotion;
+        $('live-down').disabled = !liveMotion;
+      }
       const canJog = currentView === 'controller' && status.connected && armed
         && !status.macroRunning && !busy;
       jogButtons.forEach(button => { button.disabled = !canJog; });
@@ -538,7 +1252,10 @@
 
     async function jog(direction, fixedSteps = null) {
       const status = api.getStatus();
-      if (busy || currentView !== 'controller' || !status.connected || status.macroRunning) return;
+      const liveTravel = window.airizDesktop && currentView === 'camera'
+        && fixedSteps === FULL_TRAVEL_STEPS && direction.startsWith('rising-')
+        && !$('ptz-card').classList.contains('ptz-privacy');
+      if (busy || (currentView !== 'controller' && !liveTravel) || !status.connected || status.macroRunning) return;
       if (!armed) {
         notify('Jog is manually locked. Click the switch or Keyboard on to unlock.');
         return;
@@ -598,10 +1315,21 @@
     function showView(view) {
       if (!views[view]) view = 'controller';
       currentView = view;
+      const primary = ['camera', 'activity', 'settings'];
+      if (window.airizDesktop) {
+        document.body.dataset.workspace = primary.includes(view) ? view : 'tools';
+        document.querySelector('.app-container').scrollTop = 0;
+        window.scrollTo(0, 0);
+      }
+      document.body.classList.toggle('desktop-live', !!window.airizDesktop && view === 'camera');
       for (const name of Object.keys(views)) {
         $('view-' + name).hidden = name !== view;
         $('tab-' + name).setAttribute('aria-selected', String(name === view));
         $('tab-' + name).tabIndex = name === view ? 0 : -1;
+      }
+      if (window.airizDesktop && !primary.includes(view)) {
+        $('tab-settings').setAttribute('aria-selected', 'true');
+        $('tab-settings').tabIndex = 0;
       }
       $('page-title').textContent = views[view][0];
       const dot = document.createElement('span');
@@ -619,15 +1347,21 @@
       const tab = $('tab-' + view);
       tab.setAttribute('aria-label', views[view][0]);
       tab.title = views[view][0];
-      tab.addEventListener('click', () => showView(view));
+      tab.addEventListener('click', event => {
+        showView(view);
+        if (window.airizDesktop && view === 'camera' && event.detail > 0) {
+          $('live-view').tabIndex = -1;
+          $('live-view').focus({ preventScroll: true });
+        }
+      });
     });
     document.querySelector('.brand').addEventListener('click', (event) => {
       event.preventDefault();
-      showView('controller');
+      showView(window.airizDesktop ? 'camera' : 'controller');
     });
     document.querySelector('.side-nav').addEventListener('keydown', (event) => {
-      const tabIds = Object.keys(views);
-      const currentIndex = tabIds.indexOf(currentView);
+      const tabIds = window.airizDesktop ? ['camera', 'activity', 'settings'] : Object.keys(views);
+      const currentIndex = tabIds.indexOf(tabIds.includes(currentView) ? currentView : 'settings');
       let nextIndex;
       if (event.key === 'ArrowDown' || event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabIds.length;
       if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') nextIndex = (currentIndex + tabIds.length - 1) % tabIds.length;
@@ -691,10 +1425,10 @@
         armed = true;
         $('arm-jog').checked = true;
       }
-      localStorage.setItem('airiz.keyboard.enabled', next ? '1' : '0');
+      if (!window.airizDesktop) localStorage.setItem('airiz.keyboard.enabled', next ? '1' : '0');
       setKeyboard(next);
       updateAvailability();
-      notify(next ? 'Arrow keys are ready on the Motor control view. One press sends one finite jog.' : 'Keyboard jogging is off. The jog pad remains available.');
+      notify(next ? 'Live: hold an arrow key, release to stop. Motor control: one jog per press.' : 'Keyboard jogging is off. The jog pad remains available.');
     });
     $('btn-disconnect').addEventListener('click', () => lockJog(), true);
     // No focus, visibility, view-change or macro-start auto-lock. Key events still
@@ -1033,7 +1767,14 @@
       sampleCameraNoise();
     }, 1000);
     renderLinkActivity();
-    showView('controller');
+    if (window.airizDesktop) {
+      $('live-rise').onclick = () => jog('rising-fwd', FULL_TRAVEL_STEPS);
+      $('live-down').onclick = () => jog('rising-rev', FULL_TRAVEL_STEPS);
+      $('btn-camera-toggle').click();
+      showView('camera');
+    } else {
+      showView('controller');
+    }
     refreshStatus();
     updateParameters();
     updateThemeMeta();

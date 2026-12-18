@@ -167,12 +167,40 @@
   const SHARE_STORE = storageOf('local');
   const PHONE_STORE = storageOf('session');
 
+  function connectionHealth() {
+    const sharing = !!host.code;
+    const relay = host.relay?.readyState === WebSocket.OPEN;
+    const direct = !!host.peer?.open && !host.peer.disconnected && !host.peer.destroyed;
+    return {
+      sharing,
+      online: sharing && (relay || direct),
+      relay, direct,
+      requests: pendingControllers().length,
+      approved: approvedControllers().length
+    };
+  }
+
+  function renderPhoneHealth() {
+    const row = $('phone-health');
+    if (!row || !host.dialog?.open) return;
+    const info = connectionHealth();
+    row.hidden = !info.sharing;
+    if (!info.sharing) return;
+    const state = info.requests ? 'A device is waiting for approval.'
+      : info.approved ? `Connected devices: ${info.approved}`
+      : info.relay ? 'Relay connected. Enter the code on your phone.'
+      : info.direct ? 'Direct connection available. Relay reconnecting.'
+      : 'Not ready yet. Waiting for a network connection.';
+    if ($('phone-health-message').textContent !== state) $('phone-health-message').textContent = state;
+    $('phone-retry').hidden = !!(info.requests || info.approved);
+  }
+
   function hostBuildDialog() {
     const dialog = document.createElement('dialog');
     dialog.id = 'share-control-dialog';
     dialog.className = 'help-dialog phone-remote-dialog';
     dialog.setAttribute('aria-labelledby', 'share-control-title');
-    dialog.innerHTML = '<h2 id="share-control-title">Remote control by code</h2>'
+    dialog.innerHTML = '<h2 id="share-control-title">Remote control by code</h2><div id="phone-health" hidden><span role="status" id="phone-health-message"></span> <button id="phone-retry" class="btn" type="button">Retry phone link</button></div>'
       + '<p>Let a phone or another PC control this AIRIZ through this PC - no Bluetooth needed. '
       + 'On the other device open the AIRIZ console and type the code into <strong>Control by code</strong>. '
       + 'You decide who may control it.</p>'
@@ -243,6 +271,15 @@
     });
     $('share-join-notify-test').addEventListener('click', hostTestJoinNotify);
     $('share-control-stop').addEventListener('click', () => hostStop('Sharing stopped.'));
+    $('phone-retry').addEventListener('click', () => {
+      const info = connectionHealth();
+      if (!info.sharing || info.requests || info.approved) return;
+      $('phone-retry').disabled = true;
+      hostRecover('manual retry');
+      renderPhoneHealth();
+      setTimeout(() => { $('phone-retry').disabled = false; }, 5000);
+    });
+    setInterval(renderPhoneHealth, 1000);
     $('share-control-close').addEventListener('click', () => dialog.close());
     $('share-control-copy').addEventListener('click', hostCopyLink);
     $('share-trust-auto').addEventListener('change', event => {
@@ -2533,6 +2570,9 @@
 
   window.AirizRemoteControl = Object.freeze({
     createCodeLink,
+    get connectionHealth() {
+      return connectionHealth();
+    },
     get hostCode() {
       return host.code;
     },
