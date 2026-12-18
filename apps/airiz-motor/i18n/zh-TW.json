@@ -1,6 +1,10 @@
 {
   "_comment": "Traditional Chinese (Taiwan) UI strings for AIRIZ Console. Keys are the exact English UI text (whitespace collapsed). 'html' translates rich guide paragraphs as a whole; 'patterns' are regular expressions for messages with values. zh-CN is generated from this file by build_i18n.py.",
   "text": {
+    "Camera views and guided connection (1.11.38)": "相機檢視與連線指南 (1.11.38)",
+    "Windows: open Sidekick, Overlay or PiP from Live. Floating views follow Live white balance, anti-flicker, rotation and mirror. Overlay starts fully opaque. Use Connection guide to connect USB and sign in when prompted.": "Windows：在即時預覽中開啟側邊視窗、浮動疊圖或子母畫面。浮動視窗會套用即時預覽的白平衡、防閃爍、旋轉與鏡像設定。疊圖預設為完全不透明。請依照連線指南連接 USB，並在提示時登入。",
+    "Live camera controls (1.11.37)": "即時相機控制 (1.11.37)",
+    "Open directly to Live, use the arrow keys after connecting, and adjust preview white balance without changing photos or recordings. Find tools in Settings and review session Activity.": "開啟後直接進入即時預覽，連線後可用方向鍵操控，調整預覽白平衡不會影響照片或錄影。工具位於設定中，在活動頁面可查閱工作階段紀錄。",
     "(no content)": "（無內容）",
     "+ Blank": "+ 空白",
     "+ Command": "+ 指令",
