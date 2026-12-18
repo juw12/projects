@@ -91,7 +91,7 @@ const contentTypes = {
 const backgroundWork = { sharing: false, detection: false };
 function applyBackgroundWork() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  mainWindow.webContents.setBackgroundThrottling(!(backgroundWork.sharing || backgroundWork.detection));
+  mainWindow.webContents.setBackgroundThrottling(!(backgroundWork.sharing || backgroundWork.detection || cameraWindows.size));
 }
 
 // 1.11.6: the camera on its own (camera-view.html), opened from the console.
@@ -440,11 +440,30 @@ async function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     // 1.11.6: Camera > Open in new window - only the app's own camera page opens in the app.
     if (isCameraWindowUrl(url)) {
+      const view = new URL(url).searchParams.get('view');
+      const options = {};
+      if (['sidekick', 'overlay', 'pip'].includes(view)) {
+        const area = require('electron').screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+        const side = view === 'sidekick';
+        const overlay = view === 'overlay';
+        const width = Math.min(area.width - 32, side ? 390 : overlay ? 480 : 336);
+        const height = Math.min(area.height - 32, Math.round(width * 0.75) + (side ? 90 : 0));
+        Object.assign(options, {
+          width, height, minWidth: 288, minHeight: 175,
+          x: area.x + area.width - width - 16,
+          y: area.y + (side ? 16 : area.height - height - 16),
+          title: 'AIRIZ ' + (side ? 'Sidekick' : overlay ? 'Overlay' : 'PiP'),
+          alwaysOnTop: true, frame: side, transparent: overlay,
+          backgroundColor: overlay ? '#00000000' : '#0d1117',
+          resizable: true, maximizable: side, fullscreenable: side
+        });
+      }
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
           width: 1280, height: 760, minWidth: 320, minHeight: 200,
           title: 'AIRIZ camera', backgroundColor: '#000000',
+          ...options,
           icon: path.join(__dirname, 'assets', 'app.ico'), autoHideMenuBar: true,
           webPreferences: {
             nodeIntegration: false, contextIsolation: true, sandbox: true,
@@ -460,7 +479,11 @@ async function createWindow() {
   // The camera window may not open further windows or leave the app.
   mainWindow.webContents.on('did-create-window', child => {
     cameraWindows.add(child);
-    child.on('closed', () => cameraWindows.delete(child));
+    applyBackgroundWork();
+    child.on('closed', () => {
+      cameraWindows.delete(child);
+      applyBackgroundWork();
+    });
     child.webContents.setWindowOpenHandler(({ url }) => {
       if (canOpenExternal(url)) shell.openExternal(url);
       return { action: 'deny' };

@@ -21,3 +21,22 @@ html, body { margin: 0; height: 100%; background: #000; color: #e6edf3; overflow
 .cv-btn-primary { background: #1f6feb; border-color: #1f6feb; }
 .cv-btn-primary:hover { background: #388bfd; }
 .cv-btn[hidden] { display: none; }
+
+html[data-view] { font-family:'Segoe UI', system-ui, sans-serif; }
+html[data-view=overlay], html[data-view=overlay] body, [data-view=overlay] #cv-video { background:transparent; }
+[data-view] #cv-toolbar { top:6px; left:6px; right:6px; padding:5px 7px; gap:6px; background:rgba(20,26,34,.94); border:1px solid #303b49; border-radius:10px; }
+[data-view] .cv-grip { flex:1; min-width:56px; font-size:13px; font-weight:600; padding:7px 3px; -webkit-app-region:drag; cursor:move; user-select:none; }
+[data-view] #cv-info, [data-view] #cv-fullscreen { display:none; }
+[data-view] .cv-btn { font-size:12px; padding:6px 9px; border-radius:7px; background:#1a222d; -webkit-app-region:no-drag; }
+[data-view] .cv-btn:hover { border-color:#c0ee96; color:#c0ee96; }
+[data-view] .cv-close { font-size:18px; line-height:15px; }
+[data-view] .cv-snapshot { color:#17240e; background:#c0ee96; }
+[data-view] .cv-snapshot:hover { background:#d0f9ac; color:#17240e; }
+[data-view] .cv-stage.cv-idle { cursor:default; }
+[data-view] #cv-toolbar:hover, [data-view] #cv-toolbar:focus-within, [data-view=sidekick] .cv-stage #cv-toolbar { opacity:1; pointer-events:auto; }
+[data-view=overlay] input { width:30%; min-width:64px; accent-color:#c0ee96; -webkit-app-region:no-drag; }
+[data-view=sidekick] .cv-stage:not(:fullscreen) { bottom:50px; }
+[data-view=sidekick] #cv-toolbar { top:auto; bottom:0; left:0; right:0; border-radius:0; padding:8px 10px; }
+[data-view=sidekick] #cv-info { display:inline; font-size:12px; }
+[data-view=sidekick] .cv-stage:fullscreen #cv-toolbar { display:none; }
+@media (max-width:340px) { [data-view=sidekick] #cv-info { display:none; } }

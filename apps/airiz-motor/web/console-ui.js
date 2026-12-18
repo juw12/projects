@@ -71,6 +71,34 @@
     output.hidden = true;
     output.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none';
     video.after(output);
+    // Float the same corrected frames the operator sees. The recording stream stays raw.
+    let previewStream = null;
+    let releaseTimer = null;
+    function releasePreview() {
+      clearTimeout(releaseTimer);
+      previewStream?.getTracks().forEach(track => track.stop());
+      previewStream = null;
+    }
+    video.livePreview = () => {
+      const source = video.srcObject;
+      if (!source?.active) return null;
+      const corrected = !output.hidden && typeof output.captureStream === 'function';
+      if (corrected) {
+        if (!previewStream?.active) previewStream = output.captureStream();
+        clearTimeout(releaseTimer);
+        releaseTimer = setTimeout(releasePreview, 6000);
+      } else if (previewStream) {
+        releasePreview();
+      }
+      return {
+        stream: corrected ? previewStream : source,
+        transform: video.style.transform,
+        fill: video.parentElement.classList.contains('is-fill')
+      };
+    };
+    video.addEventListener('emptied', releasePreview);
+    window.addEventListener('pagehide', releasePreview);
+
     const button = document.createElement('button');
     button.className = 'btn';
     button.title = 'Correct lighting bands in Live without blending frames. Recordings stay unchanged.';
@@ -115,6 +143,8 @@
       if (balanced && isAiriz()) neutralizePaper(frame.data);
       context.putImageData(frame, 0, 0);
       output.style.transform = video.style.transform;
+      const fit = video.parentElement.classList.contains('is-fill') ? 'cover' : 'contain';
+      if (output.style.objectFit !== fit) output.style.objectFit = fit;
       output.hidden = false;
     }
     function reset() {
@@ -175,7 +205,30 @@
     const live = document.createElement('section');
     live.id = 'live-view';
     live.innerHTML = `
-      <header><h1>Live view</h1><span id="live-state" role="status">Camera off</span></header>
+      <header><h1>Live view</h1><button id="zg-open" type="button" class="btn" aria-haspopup="dialog" aria-controls="zg-guide">
+        <svg aria-hidden="true" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.65 2.65 0 1 1 4 2.3c-1 .6-1.4 1-1.4 2.2M12 16.5h.01"/></svg>
+        Connection guide</button><span id="live-state" role="status">Camera off</span></header>
+      <dialog class="help-dialog" id="zg-guide" aria-labelledby="zg-title">
+        <div class="dialog-heading">
+          <h2 id="zg-title">Connection guide</h2>
+          <button type="button" class="btn" id="zg-close" aria-label="Close connection guide">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+          </button>
+        </div>
+        <ol>
+          <li><strong>Connect the motor</strong><p>Plug in a USB data cable. In Live, choose <b>Connect motor</b> and select AIRIZ, usually COM4.</p></li>
+          <li><strong>Sign in to Ziris</strong><p>Enter your device username and password under Camera movement. If you see <b>Signed in</b>, you’re ready.</p></li>
+          <li><strong>Start the preview</strong><p>Allow camera access when prompted. Keep the lift clear before raising the lens.</p></li>
+        </ol>
+        <details><summary>Motor connected but no camera?</summary>
+          <p>If you only see COM3, connect there and sign in. In <b>Settings → Commands &amp; macros</b>, search for USB mode. Choose <b>UVC (camera)</b> and press Send. After the restart, reconnect on COM4 and sign in again.</p>
+        </details>
+        <p id="zg-camera-note" role="status"></p>
+        <div class="arm-dialog-actions">
+          <button class="btn" type="button" id="zg-back">Back to Live</button>
+          <button class="btn btn-primary" type="button" id="zg-camera">Start AIRIZ preview</button>
+        </div>
+      </dialog>
       <div class="live-grid">
         <div class="live-picture">
           <div id="live-source"></div>
@@ -192,6 +245,15 @@
           <h2>Camera movement</h2>
           <p id="live-link"></p>
           <button class="btn" id="live-connect"></button>
+          <section id="zg-card" aria-label="AIRIZ setup">
+            <p id="zg-status" role="status"></p>
+            <div id="zg-form" hidden>
+              <label id="zg-label" for="zg-field">Device username</label>
+              <input id="zg-field" type="text" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" />
+              <button class="btn btn-primary" type="button" id="zg-send">Continue</button>
+            </div>
+            <button class="btn" type="button" id="zg-retry" hidden>Check prompt again</button>
+          </section>
           <p id="live-tip">If the lens is down, raise it before viewing.</p>
           <button class="btn btn-primary" id="live-rise" disabled>↑ Raise to top</button>
           <div class="live-pad" aria-label="Hold to move">
@@ -225,10 +287,42 @@
     live.after(settings);
     settings.append(content.querySelector('.camera-controls'), content.querySelector('.camera-preview-toolbar'));
     content.querySelectorAll('.ptz-group').forEach(group => { group.open = false; });
-    $('live-actions').insertBefore(document.querySelector('[data-preview-size="fullscreen"]'), $('btn-camera-popout'));
+    const viewModes = document.createElement('div');
+    viewModes.id = 'camera-view-modes';
+    viewModes.setAttribute('role', 'group');
+    viewModes.setAttribute('aria-label', 'Camera views');
+    viewModes.innerHTML = `
+      <button type="button" class="btn" id="live-pip" title="Picture in picture" aria-pressed="false">PiP</button>
+      <button type="button" class="btn" id="live-sidekick" title="Compact panel beside your work" aria-pressed="false">Sidekick</button>
+      <button type="button" class="btn" id="live-overlay" title="Floating preview with adjustable opacity" aria-pressed="false">Overlay</button>`;
+    viewModes.prepend(document.querySelector('[data-preview-size="fullscreen"]'));
+    $('live-actions').insertBefore(viewModes, $('btn-camera-popout'));
+    const floatingViews = new Map();
+    function openView(mode) {
+      const current = floatingViews.get(mode);
+      if (current && !current.closed) {
+        current.close();
+        floatingViews.delete(mode);
+        return;
+      }
+      const popup = window.open('camera-view.html?view=' + mode, 'airiz-' + mode, 'popup=yes');
+      if (popup) floatingViews.set(mode, popup);
+      else $('camera-status').textContent = 'Camera window could not open. Try again from Live.';
+    }
+    for (const mode of ['sidekick', 'overlay']) {
+      $('live-' + mode).onclick = () => openView(mode);
+    }
+    // Native PiP bypasses the app's canvas, rotation and mirror settings.
+    $('live-pip').onclick = () => openView('pip');
     reducePreviewFlicker(video, $('live-actions'));
     $('live-night').onclick = () => $('ptz-auto-night').click();
     $('live-keys').onclick = () => $('keyboard-toggle').click();
+    const guide = $('zg-guide');
+    $('zg-open').onclick = () => {
+      $('zg-camera-note').textContent = '';
+      guide.showModal();
+    };
+    $('zg-back').onclick = $('zg-close').onclick = () => guide.close();
     const connect = $('live-connect');
     connect.onclick = () => $(api.getStatus().connected ? 'btn-disconnect' : 'btn-connect').click();
     $('live-stop').onclick = () => $('btn-stop-motor').click();
@@ -252,22 +346,35 @@
       $('btn-camera-start').hidden = !!track;
       $('btn-camera-stop').hidden = !track;
       $('btn-camera-snapshot').disabled = !playing;
+      for (const mode of ['pip', 'sidekick', 'overlay']) {
+        const popup = floatingViews.get(mode);
+        const active = !!(popup && !popup.closed) || (mode === 'pip' && document.pictureInPictureElement === video);
+        const control = $('live-' + mode);
+        control.disabled = !playing && !active;
+        if (control.getAttribute('aria-pressed') !== String(active)) {
+          control.setAttribute('aria-pressed', String(active));
+        }
+      }
       $('live-stop').disabled = $('btn-stop-motor').disabled;
       connect.disabled = $(status.connected ? 'btn-disconnect' : 'btn-connect').disabled;
       label(connect, status.connected ? 'Disconnect' : 'Connect motor');
-      label($('live-link'), status.demoMode && status.connected ? 'Demo · no hardware'
+      $('live-link').dataset.stage = status.zirisStage || 'offline';
+      label($('live-link'), status.zirisStage === 'ready' ? 'USB connected · Signed in'
+        : status.signInRequired ? 'USB connected' : status.demoMode && status.connected ? 'Demo · no hardware'
         : status.connected ? status.transportLabel + ' connected' : 'Motor disconnected');
       const locked = !$('arm-jog').checked;
+      for (const id of ['live-rise', 'live-down', 'live-keys']) $(id).hidden = status.signInRequired;
       const keysOn = !locked && $('keyboard-toggle').getAttribute('aria-pressed') === 'true';
+      $('live-tip').hidden = status.signInRequired;
       $('live-keys').disabled = !status.connected || status.macroRunning;
       $('live-keys').setAttribute('aria-pressed', String(keysOn));
       label($('live-keys'), !status.connected ? 'Arrow keys · auto on connect' : keysOn ? 'Arrow keys on' : 'Enable arrow keys');
       const privateMode = $('ptz-card').classList.contains('ptz-privacy');
-      label($('live-tip'), privateMode ? 'Privacy is on. Turn it off under Position to move.'
+      label($('live-tip'), status.signInRequired ? 'Sign in above before moving the camera.' : privateMode ? 'Privacy is on. Turn it off under Position to move.'
         : status.connected && locked ? 'Unlock movement in Motor control.'
         : 'If the lens is down, raise it before viewing.');
       arrows.forEach(button => {
-        button.disabled = !status.connected || status.macroRunning || locked || privateMode;
+        button.disabled = status.signInRequired || !status.connected || status.macroRunning || locked || privateMode;
       });
     }
     render();

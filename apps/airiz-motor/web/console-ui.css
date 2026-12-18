@@ -968,3 +968,35 @@ body.console-redesign { color-scheme: inherit; }
   .airiz-home .side-nav { margin-top: 0; }
   #activity-log li { grid-template-columns: 94px 76px 1fr; font-size: 12px; }
 }
+
+/* The guide shares the toolbar, dialog and button styles used by Live. */
+#live-view #zg-open { order: 3; display:inline-flex; align-items:center; gap:7px; }
+#zg-open .ui-icon { width:16px; height:16px; }
+#live-view > header h1 { margin-right:auto; }
+#live-view #live-link[data-stage="ready"] { color:var(--color-accent); font-weight:600; }
+#live-link[data-stage="ready"]::before { content:""; display:inline-block; background:currentColor; border-radius:50%; width:8px; height:8px; margin-right:7px; }
+#zg-card { display:grid; min-width:0; gap:10px; }
+#zg-card:is([data-stage="offline"],[data-stage="ready"]), #zg-card [hidden], #zg-camera-note:empty { display:none !important; }
+#zg-form { display:grid; min-width:0; gap:8px; }
+#zg-label { font-size:13px; font-weight:600; }
+#zg-field { min-width:0; width:100%; height:39px; box-sizing:border-box; background:var(--color-bg-input); color:var(--color-fg-input); border-radius:9px; border:1px solid var(--color-border); padding:7px 12px; font:inherit; font-size:13px; }
+#zg-field:focus-visible, #zg-guide summary:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+#zg-guide { max-height:calc(100dvh - 32px); overflow:auto; }
+#zg-guide:not([open]) { display:none; }
+#zg-guide h2 { margin:0; }
+#live-view #zg-close { display:grid; place-items:center; min-height:32px; width:32px; padding:0; }
+#zg-guide ol { list-style:none; counter-reset:step; margin:12px 0 0; padding:0; }
+#zg-guide li { position:relative; padding:14px 0 14px 38px; border-bottom:1px solid var(--color-border); font-size:14px; }
+#zg-guide li::before { counter-increment:step; content:counter(step); position:absolute; left:0; top:12px; display:grid; place-items:center; width:25px; height:25px; border-radius:50%; background:var(--ui-accent-soft); color:var(--color-accent); font-size:13px; font-weight:600; }
+#zg-guide strong, #zg-guide b { font-weight:600; color:var(--color-text); }
+#zg-guide p { font-size:13px; line-height:1.55; margin:4px 0 0; }
+#zg-guide summary { cursor:pointer; font-size:13px; font-weight:600; margin:16px 0 6px; }
+#zg-guide #zg-camera-note:not(:empty) { color:var(--color-text); padding-top:12px; }
+#zg-guide .arm-dialog-actions { flex-wrap:wrap; }
+
+#live-view :is(#zg-send, #zg-camera) { color:var(--ui-accent-ink); }
+#live-view #zg-status:empty { display:none; }
+#live-view #zg-guide li { list-style:none; }
+
+#camera-view-modes { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#live-view #camera-view-modes .btn[aria-pressed=true] { color:var(--color-accent); background:var(--ui-accent-soft); border-color:var(--color-accent); }

@@ -83,12 +83,31 @@
     own = null;
   }
 
+  let lastFit = null;
   function tick() {
     const api = consoleApi();
-    const fromConsole = api && typeof api.getCameraStream === 'function' ? api.getCameraStream() : null;
+    let preview = null;
+    if (api) {
+      const primary = window.opener.document?.getElementById('camera-preview');
+      preview = primary?.livePreview?.();
+    }
+    if (preview) {
+      video.style.transform = preview.transform;
+      if (lastFit !== preview.fill) {
+        lastFit = preview.fill;
+        stage.classList.toggle('cv-fill', lastFit);
+        fitButton.textContent = t(lastFit ? 'Fit' : 'Fill');
+      }
+    }
+    const fromConsole = preview?.stream || api?.getCameraStream?.();
     if (fromConsole) {
       stopOwn();   // the console has the camera: one stream for both windows
       show(fromConsole);
+      return;
+    }
+    if (compact) {
+      show(null);
+      say('Start the AIRIZ preview in Live.', !!api, false);
       return;
     }
     if (own && own.active) {
@@ -146,6 +165,56 @@
     fitButton.textContent = t(fill ? 'Fit' : 'Fill');
   });
 
+  const viewMode = new URLSearchParams(location.search).get('view');
+  const compact = ['sidekick', 'overlay', 'pip'].includes(viewMode);
+  if (compact) {
+    const names = {sidekick: 'Sidekick', overlay: 'Overlay', pip: 'PiP'};
+    document.title = 'AIRIZ ' + names[viewMode];
+    document.documentElement.dataset.view = viewMode;
+    const toolbar = $('cv-toolbar');
+    const grip = document.createElement('span');
+    grip.className = 'cv-grip';
+    grip.textContent = names[viewMode];
+    grip.title = 'Drag to move the preview';
+    toolbar.prepend(grip);
+    if (viewMode === 'overlay') {
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '20';
+      slider.max = '100';
+      slider.value = '100';
+      slider.setAttribute('aria-label', 'Overlay opacity');
+      const adjust = () => {
+        video.style.opacity = String(Number(slider.value) / 100);
+        slider.title = 'Opacity: ' + slider.value + '%';
+      };
+      slider.addEventListener('input', adjust);
+      adjust();
+      toolbar.insertBefore(slider, fitButton);
+    }
+    if (viewMode === 'sidekick') {
+      const snapshot = document.createElement('button');
+      snapshot.type = 'button';
+      snapshot.className = 'cv-btn cv-snapshot';
+      snapshot.textContent = 'Snapshot';
+      snapshot.onclick = () => {
+        const capture = window.opener?.document.getElementById('btn-camera-snapshot');
+        if (capture && !capture.disabled) capture.click();
+      };
+      toolbar.insertBefore(snapshot, fitButton);
+    }
+    const closeView = document.createElement('button');
+    closeView.type = 'button';
+    closeView.className = 'cv-btn cv-close';
+    closeView.textContent = '×';
+    closeView.setAttribute('aria-label', 'Close ' + names[viewMode]);
+    closeView.onclick = () => window.close();
+    toolbar.append(closeView);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !document.fullscreenElement) window.close();
+    });
+  }
+
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen().catch(() => {});
@@ -157,7 +226,7 @@
   });
 
   // "Always on top": the browser's picture-in-picture window floats above every other window.
-  pipButton.hidden = !(document.pictureInPictureEnabled && video.requestPictureInPicture);
+  pipButton.hidden = compact || !(document.pictureInPictureEnabled && video.requestPictureInPicture);
   pipButton.addEventListener('click', () => {
     if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
     else if (shown) video.requestPictureInPicture().catch(() => {});

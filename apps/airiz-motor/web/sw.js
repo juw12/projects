@@ -1,6 +1,6 @@
 ﻿/* AIRIZ Control Center — versioned, scope-isolated offline shell. */
 const CACHE_PREFIX = 'airiz-control-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE_NAME = CACHE_PREFIX + 'v2.92-1.11.37-mobile-1.0.14';
+const CACHE_NAME = CACHE_PREFIX + 'v2.93-1.11.38-mobile-1.0.14';
 const ASSETS = [
   './',
   './index.html',

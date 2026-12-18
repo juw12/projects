@@ -365,6 +365,154 @@
     showNotice(connectedNote);
   }
 
+
+  // Only handle the local AIRIZ USB serial interface. Remote and demo transports
+  // never see this UI's input or the device's replies during sign-in.
+  const ziris = (() => {
+    let port = null;
+    let stage = 'offline';
+    let tail = '';
+    let failed = false;
+    let timer;
+    const el = id => document.getElementById(id);
+    const blocked = () => !!port && stage !== 'ready';
+    function set(next) {
+      clearTimeout(timer);
+      stage = next;
+      tail = '';
+      const field = el('zg-field');
+      if (field) field.value = '';
+      if (next === 'checking' || next === 'waiting') {
+        timer = setTimeout(() => set('retry'), 6500);
+      }
+      if (next === 'password') timer = setTimeout(() => set('expired'), 42000);
+      if (next === 'user') timer = setTimeout(() => set('expired'), 50000);
+      if (blocked()) state.macroStop = true;
+      paint();
+    }
+    function attach(target) {
+      const info = portInfo(target);
+      port = window.airizDesktop && target && !target.transportLabel &&
+        info.usbVendorId === 0x1d69 && info.usbProductId === 0x0101 ? target : null;
+      failed = false;
+      set(port ? 'checking' : 'offline');
+    }
+    function filter(chunk) {
+      if (!port || port !== state.port) return false;
+      const wasPrivate = blocked();
+      tail = (tail + chunk).slice(-192).replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+      if (/login incorrect/i.test(tail)) failed = true;
+      if (/(?:^|[\r\n])\s*Ziris login:\s*$/i.test(tail)) {
+        set('user');
+      } else if (/(?:^|[\r\n])\s*Password:\s*$/i.test(tail)) {
+        set('password');
+      } else if (wasPrivate && /(?:^|[\r\n])\s*(?:~|\/[\w./-]*)\s*#\s*$/.test(tail)) {
+        failed = false;
+        set('ready');
+      }
+      return wasPrivate || blocked();
+    }
+    function paint() {
+      const card = el('zg-card');
+      if (!card) return;
+      const user = stage === 'user';
+      const pass = stage === 'password';
+      const label = {
+        offline: 'Connect the USB cable, then choose Connect motor.',
+        checking: 'Checking the device…',
+        user: failed ? 'Sign-in failed. Check your username and try again.' : 'Ziris needs your device username.',
+        password: 'Enter the device password. It is not saved.',
+        waiting: 'Waiting for Ziris…',
+        retry: 'No prompt yet. Check the port and retry.',
+        expired: 'Sign-in expired. Wait for the next login prompt.',
+        ready: 'Signed in · motor commands enabled'
+      }[stage];
+      el('zg-status').textContent = label;
+      card.dataset.stage = stage;
+      el('zg-form').hidden = !user && !pass;
+      el('zg-label').textContent = pass ? 'Device password' : 'Device username';
+      el('zg-field').type = pass ? 'password' : 'text';
+      el('zg-send').textContent = pass ? 'Sign in' : 'Continue';
+      el('zg-retry').hidden = stage !== 'retry';
+      if ((user || pass) && !el('view-camera').hidden) el('zg-field').focus({preventScroll:true});
+    }
+    async function submit(event) {
+      event.preventDefault();
+      if (!event.isTrusted || !port || port !== state.port || !state.connected || state.updatePending) return;
+      const retry = event.currentTarget.id === 'zg-retry';
+      if (retry ? stage !== 'retry' : !['user','password'].includes(stage)) return;
+      const field = el('zg-field');
+      if (!retry && (!field.value || /[\x00-\x1f\x7f]/.test(field.value))) return;
+      if (serialLease || !port.writable || port.writable.locked) {
+        el('zg-status').textContent = 'USB busy. Try again in a moment.';
+        return;
+      }
+      // Never use the general command pipeline: it includes history and listeners.
+      const bytes = new TextEncoder().encode((retry ? '' : field.value) + '\r');
+      const target = port;
+      set('waiting');
+      let writer;
+      try {
+        writer = target.writable.getWriter();
+        await writer.write(bytes);
+      } catch (_) {
+        if (port === target) set('retry');
+      } finally {
+        bytes.fill(0);
+        if (writer) writer.releaseLock();
+      }
+    }
+    function bind() {
+      if (!el('zg-card')) return;
+      el('zg-send').addEventListener('click', submit);
+      el('zg-retry').addEventListener('click', submit);
+      el('zg-field').addEventListener('keydown', event => {
+        event.stopPropagation();
+        if (event.key === 'Enter' && !event.repeat && !event.isComposing) submit(event);
+      });
+      el('zg-field').addEventListener('keyup', event => event.stopPropagation());
+      el('zg-camera').onclick = async () => {
+        const message = el('zg-camera-note');
+        message.textContent = 'Checking cameras…';
+        const select = elements.cameraDeviceSelect;
+        let permissionStream;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const cameras = devices.filter(d => d.kind === 'videoinput');
+          if (cameras.length && cameras.every(d => !d.label) && !cameraState.stream?.active) {
+            message.textContent = 'Allow camera access to identify AIRIZ.';
+            permissionStream = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+          }
+          await enumerateCameraDevices();
+        } catch (_) {
+          message.textContent = 'Allow camera access or close any app using the camera, then try again.';
+          return;
+        } finally {
+          permissionStream?.getTracks().forEach(track => track.stop());
+        }
+        const options = Array.from(select.options).filter(option => /1d69:0101/i.test(option.text));
+        if (options.length !== 1) {
+          message.textContent = options.length ? 'Select your AIRIZ camera in Live view.' : 'No AIRIZ video found. Check camera permission and USB mode below.';
+          return;
+        }
+        const track = cameraState.stream?.getVideoTracks()[0];
+        if (track && track.getSettings().deviceId !== options[0].value) {
+          message.textContent = 'Stop the other preview first, then try again.';
+          return;
+        }
+        if (!track) {
+          select.value = options[0].value;
+          select.dispatchEvent(new Event('change'));
+          await startCameraPreview();
+        }
+        message.textContent = cameraState.stream?.active ? 'AIRIZ selected. Check Live view for video.' : 'Allow camera access and try again.';
+      };
+      paint();
+    }
+    document.addEventListener('DOMContentLoaded', bind);
+    return {attach, blocked, filter, get stage() { return stage; }};
+  })();
+
   async function openSerialPort(port, baudRate) {
     state.port = port;
     state.baudRate = baudRate;
@@ -382,11 +530,12 @@
     }
     state.connected = true;
     state.demoMode = false;
+    ziris.attach(port);
     updateConnectionUI(true, false);
     logToConsole(state.port.transportLabel ? `Connected via ${state.port.transportLabel}` : `Connected at ${state.baudRate} baud`, 'welcome');
     state.readLoopActive = true;
     readLoop();
-    await sendLine('');
+    await sendLine('', {openingPort: port});
   }
 
   async function handleDisconnect() {
@@ -449,6 +598,7 @@
   }
 
   function updateConnectionUI(connected, isDemo) {
+    if (!connected || isDemo) ziris.attach(null);
     const reconnecting = !connected && !!state.autoReconnect;
     elements.btnConnect.disabled = connected;
     // While reconnecting, Disconnect cancels the automatic reconnect.
@@ -501,7 +651,9 @@
           if (done) break;
             if (value) {
               received = true;
-              handleIncomingText(decoder.decode(value, { stream: true }));
+              if (port !== state.port || !state.readLoopActive) break;
+              const incoming = decoder.decode(value, { stream: true });
+              if (!ziris.filter(incoming)) handleIncomingText(incoming);
             }
         }
       } catch (error) {
@@ -584,6 +736,7 @@
 
   function acquireSerialLease(options) {
     const settings = options || {};
+    if (ziris.blocked()) return null;
     if (serialLease || !state.connected || state.updatePending) return null;
     const lease = {
       owner: String(settings.owner || 'voice'),
@@ -607,7 +760,7 @@
 
   // Raw text to the AIRIZ (no line end added), only for the job that holds the lease.
   async function writeRaw(text, lease) {
-    if (!lease || lease !== serialLease) return false;
+    if (ziris.blocked() || !lease || lease !== serialLease) return false;
     if (!state.connected || state.demoMode || !state.port || !state.port.writable) return false;
     for (let waited = 0; state.port.writable.locked && waited < 2000; waited += 20) await sleep(20);
     if (!state.port || !state.port.writable || state.port.writable.locked) return false;
@@ -669,6 +822,7 @@
   }
 
   async function closeLostPort(port) {
+    ziris.attach(null);
     state.connected = false;
     state.macroStop = true;
     state.readLoopActive = false;
@@ -789,6 +943,8 @@
   }
 
   async function sendLine(line, options) {
+    const opening = line === '' && options?.openingPort === state.port;
+    if (ziris.blocked() && !opening) return false;
     const quiet = !!(options && options.quiet);
     // 1.10.0: lines the voice link sends for itself (they can contain "diag audio record")
     // are not user commands: no audio auto-save, no PTZ/command listeners.
@@ -866,8 +1022,9 @@
     }
     let writer;
     try {
+      if (ziris.blocked() && !opening) return false;
       writer = state.port.writable.getWriter();
-      const data = new TextEncoder().encode(line + '\r\n');
+      const data = new TextEncoder().encode(opening && ziris.blocked() ? '\r' : line + '\r\n');
       await writer.write(data);
       if (!quiet) appendToConsole(`> ${line}`, 'command');
     } catch (error) {
@@ -1095,6 +1252,7 @@
 
     try {
       const encoder = new TextEncoder();
+      if (ziris.blocked()) throw new Error('Sign in on Live first');
       state.writer = state.port.writable.getWriter();
       // The end echo is written as __X""FER_END__ so the command line the device
       // echoes back does not itself contain the sentinel this capture scans for.
@@ -4054,6 +4212,8 @@
     getStatus() {
       return Object.freeze({
         connected: state.connected,
+        zirisStage: ziris.stage,
+        signInRequired: ziris.blocked(),
         demoMode: state.demoMode,
         macroRunning: state.macroRunning,
         baudRate: state.baudRate,
