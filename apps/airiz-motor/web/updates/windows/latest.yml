@@ -1,14 +1,14 @@
 {
-  "version": "1.11.37",
+  "version": "1.11.38",
   "files": [
     {
-      "url": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.37/AIRIZ-Console-Setup-1.11.37-x64.exe",
-      "sha512": "xShCtY7f0QzPFe1C+0NooHwOS5AS6aOjjChuBgJop0g007GVzWgW9X/ueMiUXIRDd3ej2OkCbiTDPmx7Vk8wGg==",
-      "size": 123189413
+      "url": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.38/AIRIZ-Console-Setup-1.11.38-x64.exe",
+      "sha512": "W0D+kvndBJRThSlcA9bO9PRGw/NHWzeP0qMUU0QDvAuF/XURAyMc5B5Tnx/ebJkRQOJuj7mJIOI9JIMI2gplpg==",
+      "size": 123193354
     }
   ],
-  "path": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.37/AIRIZ-Console-Setup-1.11.37-x64.exe",
-  "sha512": "xShCtY7f0QzPFe1C+0NooHwOS5AS6aOjjChuBgJop0g007GVzWgW9X/ueMiUXIRDd3ej2OkCbiTDPmx7Vk8wGg==",
-  "releaseDate": "2026-12-18T02:53:09Z",
-  "releaseName": "AIRIZ Console 1.11.37"
+  "path": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.38/AIRIZ-Console-Setup-1.11.38-x64.exe",
+  "sha512": "W0D+kvndBJRThSlcA9bO9PRGw/NHWzeP0qMUU0QDvAuF/XURAyMc5B5Tnx/ebJkRQOJuj7mJIOI9JIMI2gplpg==",
+  "releaseDate": "2026-12-18T03:58:51Z",
+  "releaseName": "AIRIZ Console 1.11.38"
 }
