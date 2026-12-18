@@ -1,17 +1,17 @@
 {
-  "version": "1.11.36",
-  "releaseDate": "2026-11-23T04:36:19Z",
-  "releasePage": "https://github.com/juw12/projects/releases/tag/airiz-desktop-v1.11.36",
+  "version": "1.11.37",
+  "releaseDate": "2026-12-18T02:53:09Z",
+  "releasePage": "https://github.com/juw12/projects/releases/tag/airiz-desktop-v1.11.37",
   "installer": {
-    "url": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.36/AIRIZ-Console-Setup-1.11.36-x64.exe",
-    "size": 123173797,
-    "sha256": "e1e066768b42170cc0f931691819dd4da6e17f358dfbb62d3e7c2d2dc18f4218",
-    "sha512": "eCfI1xoMJ23f34TO9ciyEsDT/pCcESWnnaqOGw4JOi4YsX+EybBChaH6ZDD4Eylu15BcnkVUVZSmj5iJv+2piw=="
+    "url": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.37/AIRIZ-Console-Setup-1.11.37-x64.exe",
+    "size": 123189413,
+    "sha256": "7bb6df901086732823540416a42119db73c76f58e80ef1e2daa0ec624bd8a879",
+    "sha512": "xShCtY7f0QzPFe1C+0NooHwOS5AS6aOjjChuBgJop0g007GVzWgW9X/ueMiUXIRDd3ej2OkCbiTDPmx7Vk8wGg=="
   },
   "portable": {
-    "url": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.36/AIRIZ-Console-Portable-1.11.36-x64.exe",
-    "size": 112149141,
-    "sha256": "effcac28bc9db8ddf7034876b4f2dd34b9da4b789e211e19133969378e322af0",
-    "sha512": "4Uj4y9RcrF8P5AFx590GWpj8O9T63lAy43GC79Ki22o9yWKyKgNFW0fHGUyZ0yKkLyd3rEqpGfskZcJwyLoclw=="
+    "url": "https://github.com/juw12/projects/releases/download/airiz-desktop-v1.11.37/AIRIZ-Console-Portable-1.11.37-x64.exe",
+    "size": 112159222,
+    "sha256": "858499bf96c7dbcc54e61293da2ad70788feedadd608acfd1984cd4bf3a0ad61",
+    "sha512": "Esb+VQlXUBkTXBggrV+PbWfJllbKo5HaOoEubk88f9DlOuSeVq3+rUVtG2sPLQh0HMHqO/+YEKSLttOi3uXTag=="
   }
 }
