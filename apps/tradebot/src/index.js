@@ -203,7 +203,9 @@ export function createWorker(overrides) {
     }
 
     // Send messages to the owner's chat. config = { token, chatId }: the twin passes its own token.
-    async deliver(config, messages) {
+    async deliver(config, messages, { reply = false } = {}) {
+      // Keep recording rounds and reports; a suppressed message is never queued for later.
+      if (!reply && this.env?.TRADEBOT_NO_PUSH === "1") return;
       if (!config.token || !config.chatId) return;
       const telegram = createTelegram({ fetch: deps.fetch, token: config.token });
       for (const message of messages) {
@@ -567,7 +569,7 @@ export function createWorker(overrides) {
         await this.storage.put("state", state);
         await this.deliver(paired, [
           render.welcome(state),
-        ]);
+        ], { reply: true });
         await this.keepRunning(paired, true); // the first round runs right away
         return json({ ok: true, paired: true });
       }
@@ -596,7 +598,7 @@ export function createWorker(overrides) {
           await telegram.edit(chat.id, callback.message.message_id, result.edit).catch(() => null);
         }
       }
-      await this.deliver({ ...config, chatId: chat.id }, result.messages || []);
+      await this.deliver({ ...config, chatId: chat.id }, result.messages || [], { reply: true });
       return json({ ok: true });
     }
 

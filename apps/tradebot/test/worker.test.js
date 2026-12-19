@@ -197,6 +197,21 @@ test("only the pairing link makes an owner; everyone else is turned away", async
   assert.equal(status.lastRound.errors, 0);
 });
 
+test("no-push leaves the practice book, alarms and owner replies running", async () => {
+  const { env, now, pair, round, say, storage, sent } = await harness();
+  await pair();
+  env.TRADEBOT_NO_PUSH = "1";
+  const before = sent.length;
+  assert.equal(await round(), "");
+  assert.equal(await storage().getAlarm(), now() + TICK_MS);
+  await env.TRADER.object("main").instance.deliver({ token: TOKEN, chatId: OWNER }, [{ html: "report" }]);
+  assert.equal(sent.slice(before).filter(entry => entry.method === "sendMessage").length, 0);
+  assert.match(await say("/status"), /• <b>BTC<\/b>/);
+  env.TRADEBOT_NO_PUSH = "0";
+  await env.TRADER.object("main").instance.deliver({ token: TOKEN, chatId: OWNER }, [{ html: "back" }]);
+  assert.equal(sent.at(-1).text, "back");
+});
+
 test("the agent keeps its 5-minute rhythm, stops out, and reports it in /status and /history", async () => {
   const { now, scene, pair, round, say, storage } = await harness();
   await pair();
