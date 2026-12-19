@@ -257,6 +257,16 @@ def main():
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
 
     web_files = [p for p in WEB_DIR.rglob("*") if p.suffix.lower() in (".html", ".js", ".webmanifest")]
+    # A .onclick property in an external JS module is not an inline HTML
+    # attribute. Still check markup in JS template strings and mixed-case HTML.
+    inline_click = re.compile(r"(?<!\.)\bonclick\s*=", re.IGNORECASE)
+    check(not inline_click.search("button.onclick = update;"),
+          "external JavaScript property assignments are not HTML attributes")
+    check(all(inline_click.search(sample) for sample in (
+        '<button onclick="update()">',
+        'const fragment = `<a ONCLICK = "update()">`;',
+        '<input\nOnClick=update()>',
+    )), "inline click attributes in HTML and generated markup are detected")
     offenders = []
     for p in web_files:
         txt = p.read_text(encoding="utf-8")
@@ -292,7 +302,7 @@ def main():
             allowed_external = desktop_download or mobile_download or bluefy_store or teams_help
             if (r.startswith("/") or re.match(r"^[a-z]+://", r)) and not allowed_external:
                 offenders.append(f"{p.name}: {r}")
-        if re.search(r"onclick\s*=", txt):
+        if inline_click.search(txt):
             offenders.append(f"{p.name}: inline onclick")
         if re.search(r"(unpkg|jsdelivr|cdnjs|googleapis)", txt):
             offenders.append(f"{p.name}: external CDN reference")
