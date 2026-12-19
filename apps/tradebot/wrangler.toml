@@ -16,6 +16,7 @@ new_sqlite_classes = ["Trader"]
 binding = "AI"
 
 [vars]
+TRADEBOT_NO_PUSH = "1"
 # Real money (live.js). "off" here means no real order can ever be sent, whatever the chat says.
 # To allow it: set this to "enabled", add the secrets LUNO_API_KEY_ID and LUNO_API_SECRET
 # (wrangler secret put ...), deploy, then send /live on confirm in Telegram.
