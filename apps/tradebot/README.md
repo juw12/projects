@@ -1,5 +1,14 @@
 # TradeBot
 
+**Optional quiet operation.** The Worker setting `TRADEBOT_NO_PUSH = "1"` suppresses
+automatic Telegram deliveries, including alerts, trade notices and desktop changes.
+Owner commands still get replies. Rounds and reports continue; suppressed messages are not
+replayed. Remove the setting to restore notifications. Monitor the dashboard when quiet.
+
+The standalone Mac `--once` sender has a three-minute deadline. Exit 124 indicates a
+timeout. In real mode it also sets the buying safety stop: verify outstanding orders and
+balances before clearing it. This does not cancel any order already at the exchange.
+
 A trading agent you talk to in Telegram. It watches real live crypto prices, decides by fixed
 rules, and trades a **practice account** (10,000 USDT of pretend money) on its own, day and night.
 It runs on a free Cloudflare Worker, so nothing has to stay open on your PC.

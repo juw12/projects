@@ -57,6 +57,7 @@ import http.client
 import json
 import math
 import os
+import signal
 import re
 import socket
 import subprocess
@@ -1829,6 +1830,39 @@ def reroute(bridge, connect=socket.create_connection) -> bool:
     return True
 
 
+class CycleDeadline(BaseException):
+    """Escape network exception handlers without treating a lost reply as a failed order."""
+
+
+def scheduled_cycle(bridge, seconds=180):
+    """Bound the standalone POSIX --once process, not the desktop or a shared timer."""
+    if not hasattr(signal, "setitimer"):
+        bridge.cycle()
+        return 0
+
+    def expired(signum, frame):
+        raise CycleDeadline()
+
+    previous = signal.getsignal(signal.SIGALRM)
+    if signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0):
+        raise RuntimeError("The scheduled cycle needs its own timer.")
+    signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        bridge.cycle()
+        return 0
+    except CycleDeadline:
+        reason = "Cycle deadline reached. Check orders and balances before allowing another buy."
+        if bridge.settings.real:
+            bridge.trip(reason)
+        else:
+            bridge.log("Practice cycle deadline reached.")
+        return 124
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="TradeBot's Indodax sender (practice by default).")
     parser.add_argument("--show", action="store_true", help="print what it would do: no orders, no report")
@@ -1874,7 +1908,9 @@ def main(argv=None) -> int:
     try:
         if args.show or args.once:
             stamp(mode)
-            bridge.cycle(show=args.show)
+            if not args.show:
+                return scheduled_cycle(bridge)
+            bridge.cycle(show=True)
             return 0
         holder = hold_one_sender()  # kept until this sender ends
         if holder is None:

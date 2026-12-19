@@ -8,9 +8,11 @@ import http.client
 import io
 import json
 import os
+import signal
 import socket
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -19,6 +21,29 @@ from pathlib import Path
 from unittest import mock
 
 import bridge
+
+
+@unittest.skipUnless(hasattr(signal, 'setitimer'), 'POSIX interval timer')
+class ScheduledCycleTests(unittest.TestCase):
+    def test_timeout_and_recovery(self):
+        sender = mock.Mock()
+        sender.settings.real = False
+        sender.cycle.side_effect = lambda: time.sleep(2)
+        original = signal.getsignal(signal.SIGALRM)
+        self.assertEqual(bridge.scheduled_cycle(sender, 0.05), 124)
+        self.assertEqual(signal.getsignal(signal.SIGALRM), original)
+        self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0, 0))
+        sender.trip.assert_not_called()
+        sender.cycle.side_effect = None
+        self.assertEqual(bridge.scheduled_cycle(sender), 0)
+
+    def test_timeout_stops_new_real_buys_without_retry(self):
+        sender = mock.Mock()
+        sender.settings.real = True
+        sender.cycle.side_effect = lambda: time.sleep(2)
+        self.assertEqual(bridge.scheduled_cycle(sender, 0.05), 124)
+        sender.trip.assert_called_once()
+        sender.cycle.assert_called_once()
 
 BTC, ETH, DOGE = "BTCUSDT", "ETHUSDT", "DOGEUSDT"
 SIGNAL = 1_763_000_000_000
