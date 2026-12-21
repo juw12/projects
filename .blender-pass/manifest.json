@@ -1,0 +1,252 @@
+{
+  "cad_aliases": {
+    "outputs/3d-models/mbs/mbs.step": "outputs/mbs/model.step"
+  },
+  "imports": [
+    {
+      "cad": "outputs/3d-models/abraj_al_bait/abraj_al_bait.step",
+      "file": "outputs/3d-models/abraj_al_bait/abraj_al_bait.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/amazon_rainforest/amazon_rainforest.step",
+      "file": "outputs/3d-models/amazon_rainforest/amazon_rainforest.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/burj_khalifa/burj_khalifa.step",
+      "file": "outputs/3d-models/burj_khalifa/burj_khalifa.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/chichen_itza/chichen_itza.step",
+      "file": "outputs/3d-models/chichen_itza/chichen_itza.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/christ_the_redeemer/christ_the_redeemer.step",
+      "file": "outputs/3d-models/christ_the_redeemer/christ_the_redeemer.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/citic_tower/citic_tower.step",
+      "file": "outputs/3d-models/citic_tower/citic_tower.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/colosseum/colosseum.step",
+      "file": "outputs/3d-models/colosseum/colosseum.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/colossus_of_rhodes/colossus_of_rhodes.step",
+      "file": "outputs/3d-models/colossus_of_rhodes/colossus_of_rhodes.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/eiffel/eiffel.step",
+      "file": "outputs/3d-models/eiffel/eiffel.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/great_pyramid/great_pyramid.step",
+      "file": "outputs/3d-models/great_pyramid/great_pyramid.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/great_wall/great_wall.step",
+      "file": "outputs/3d-models/great_wall/great_wall.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/guangzhou_ctf_finance_centre/guangzhou_ctf_finance_centre.step",
+      "file": "outputs/3d-models/guangzhou_ctf_finance_centre/guangzhou_ctf_finance_centre.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/gundam_exia/gundam_exia.step",
+      "file": "outputs/3d-models/gundam_exia/gundam_exia.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/gundam_rx78_2/gundam_rx78_2.step",
+      "file": "outputs/3d-models/gundam_rx78_2/gundam_rx78_2.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/gundam_unicorn/gundam_unicorn.step",
+      "file": "outputs/3d-models/gundam_unicorn/gundam_unicorn.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/gundam_zaku_ii/gundam_zaku_ii.step",
+      "file": "outputs/3d-models/gundam_zaku_ii/gundam_zaku_ii.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/halong_bay/halong_bay.step",
+      "file": "outputs/3d-models/halong_bay/halong_bay.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/hanging_gardens/hanging_gardens.step",
+      "file": "outputs/3d-models/hanging_gardens/hanging_gardens.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/iguazu_falls/iguazu_falls.step",
+      "file": "outputs/3d-models/iguazu_falls/iguazu_falls.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/jeju_island/jeju_island.step",
+      "file": "outputs/3d-models/jeju_island/jeju_island.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/kobochan/kobochan_form3_100mm.step",
+      "file": "outputs/3d-models/kobochan/kobochan_form3_100mm.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/kobochan/kobochan_form3_100mm.step",
+      "file": "outputs/3d-models/kobochan/kobochan_form3_100mm_tilt25_unsupported.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/komodo_island/komodo_island.step",
+      "file": "outputs/3d-models/komodo_island/komodo_island.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/lighthouse_of_alexandria/lighthouse_of_alexandria.step",
+      "file": "outputs/3d-models/lighthouse_of_alexandria/lighthouse_of_alexandria.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/lotte_world_tower/lotte_world_tower.step",
+      "file": "outputs/3d-models/lotte_world_tower/lotte_world_tower.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/machu_picchu/machu_picchu.step",
+      "file": "outputs/3d-models/machu_picchu/machu_picchu.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/mausoleum_at_halicarnassus/mausoleum_at_halicarnassus.step",
+      "file": "outputs/3d-models/mausoleum_at_halicarnassus/mausoleum_at_halicarnassus.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/merdeka_118/merdeka_118.step",
+      "file": "outputs/3d-models/merdeka_118/merdeka_118.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/one_world_trade_center/one_world_trade_center.step",
+      "file": "outputs/3d-models/one_world_trade_center/one_world_trade_center.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/petra/petra.step",
+      "file": "outputs/3d-models/petra/petra.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/petronas_towers/petronas_towers.step",
+      "file": "outputs/3d-models/petronas_towers/petronas_towers.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/ping_an_finance_center/ping_an_finance_center.step",
+      "file": "outputs/3d-models/ping_an_finance_center/ping_an_finance_center.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/puerto_princesa/puerto_princesa.step",
+      "file": "outputs/3d-models/puerto_princesa/puerto_princesa.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/shanghai_tower/shanghai_tower.step",
+      "file": "outputs/3d-models/shanghai_tower/shanghai_tower.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/snoopy/snoopy.step",
+      "file": "outputs/3d-models/snoopy/snoopy.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/statue_of_zeus/statue_of_zeus.step",
+      "file": "outputs/3d-models/statue_of_zeus/statue_of_zeus.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/table_mountain/table_mountain.step",
+      "file": "outputs/3d-models/table_mountain/table_mountain.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/taipei_101/taipei_101.step",
+      "file": "outputs/3d-models/taipei_101/taipei_101.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/taj_mahal/taj_mahal.step",
+      "file": "outputs/3d-models/taj_mahal/taj_mahal.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/temple_of_artemis/temple_of_artemis.step",
+      "file": "outputs/3d-models/temple_of_artemis/temple_of_artemis.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/3d-models/tianjin_ctf_finance_centre/tianjin_ctf_finance_centre.step",
+      "file": "outputs/3d-models/tianjin_ctf_finance_centre/tianjin_ctf_finance_centre.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/bracket.step",
+      "file": "outputs/bracket.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/eiffel/eiffel_tower.step",
+      "file": "outputs/eiffel/eiffel_tower_preview.stl",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "cad": "outputs/mbs/model.step",
+      "file": "outputs/mbs/model.glb",
+      "role": "existing CAD visualization; not a print or CAD approval"
+    },
+    {
+      "file": "outputs/triposr/0/mesh.obj",
+      "role": "existing upstream reference"
+    }
+  ],
+  "scenes": [],
+  "script_scopes": [
+    "apps/kinibuka/static",
+    "apps/haru/web/app/js",
+    "apps/haru/prototypes/cozy3d",
+    "apps/glow/web/founder/studio/js",
+    "apps/gamelib/web",
+    "apps/airiz-motor/tools",
+    "agents-dashboard",
+    "outputs",
+    "tools"
+  ],
+  "version": 1,
+  "watch": [
+    "apps/airiz-motor/tools/pack_device_mesh.py",
+    "apps/glow/web/founder/studio/js/arena.js",
+    "apps/haru/prototypes/cozy3d/diorama.js",
+    "apps/haru/web/diorama.js",
+    "apps/kinibuka/static/world.js",
+    "outputs/3d-models/kobochan/build_kobochan.py"
+  ]
+}

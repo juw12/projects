@@ -34,6 +34,15 @@ jobs:
         working-directory: apps/haru
     steps:
       - uses: actions/checkout@v7
+      - name: Check Blender sources and exports
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 -I -B tools/blender_gate.py
+          else
+            python -I -B tools/blender_gate.py
+          fi
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -59,6 +68,15 @@ jobs:
         working-directory: apps/haru/mobile
     steps:
       - uses: actions/checkout@v7
+      - name: Check Blender sources and exports
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 -I -B tools/blender_gate.py
+          else
+            python -I -B tools/blender_gate.py
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -92,6 +110,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Check Blender sources and exports
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 -I -B tools/blender_gate.py
+          else
+            python -I -B tools/blender_gate.py
+          fi
       - uses: actions/download-artifact@v8
         with:
           name: Haru-android
@@ -127,6 +154,15 @@ jobs:
         working-directory: apps/haru/desktop
     steps:
       - uses: actions/checkout@v7
+      - name: Check Blender sources and exports
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 -I -B tools/blender_gate.py
+          else
+            python -I -B tools/blender_gate.py
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -161,6 +197,15 @@ jobs:
         working-directory: apps/haru/desktop
     steps:
       - uses: actions/checkout@v7
+      - name: Check Blender sources and exports
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 -I -B tools/blender_gate.py
+          else
+            python -I -B tools/blender_gate.py
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version: "24"

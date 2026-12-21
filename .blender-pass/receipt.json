@@ -1,0 +1,329 @@
+{
+  "blender": "5.3.1",
+  "inputs": {
+    ".blender-pass/manifest.json": "01eaee98842fdc2337508d0e0a69e8ea38481541ee00ce28741084b378048a4a",
+    "apps/airiz-motor/tools/pack_device_mesh.py": "1596b71494d134a82ac2a734a76494f413480e5a4fb535052f734d27711f6ee5",
+    "apps/glow/web/founder/studio/js/arena.js": "a6e608833b491f53b2b3c32e86e8d0e7afcbf98e33284b8bd1ae7e7ae113b040",
+    "apps/haru/prototypes/cozy3d/diorama.js": "452b72a565991c29096573ae710f5f9a49b3357aabfde741d19ebe3e4b144d9a",
+    "apps/haru/web/diorama.js": "452b72a565991c29096573ae710f5f9a49b3357aabfde741d19ebe3e4b144d9a",
+    "apps/kinibuka/static/world.js": "7921f4e558c5bb468e356aeef251ad40bf7628cba35ed2f9c358e70073febf73",
+    "outputs/3d-models/abraj_al_bait/abraj_al_bait.step": "28fb658bb961a478de0e648abbf56566b8bf256fa43e42aa69a6768cfa14ffdd",
+    "outputs/3d-models/abraj_al_bait/abraj_al_bait.stl": "cd22d6309ebc91e21575f28ecadb432d36d82aa9f28409446a0d94e34645fbfe",
+    "outputs/3d-models/amazon_rainforest/amazon_rainforest.step": "3e96468ea6db695a5a55cde4dbe0e2cc814cbca038bd8c1ae900afa299719352",
+    "outputs/3d-models/amazon_rainforest/amazon_rainforest.stl": "ee93a84d32245af7c033e1163b646fe23df2ca1ae208e1b80eecfae2d783c9ee",
+    "outputs/3d-models/burj_khalifa/burj_khalifa.step": "184be0a7b2ad3877e43ff5b2c1e1e821cf15cca5473df665afbf4d881100e78f",
+    "outputs/3d-models/burj_khalifa/burj_khalifa.stl": "5e05a4003faa8776ecb74a44cabfbe6cdbdc1f177c67b1e7372340041201d228",
+    "outputs/3d-models/chichen_itza/chichen_itza.step": "6b133b34e2e4e1432a8bad796131b0b98a7de8c8730250cbf1a5262763a099c8",
+    "outputs/3d-models/chichen_itza/chichen_itza.stl": "6be23580169c6b10d71125c82a0aaa20fd256ace1995b5694d3ce48357bae2fa",
+    "outputs/3d-models/christ_the_redeemer/christ_the_redeemer.step": "b6765e09961ca788663ad3380050319eef759ab87d3e2c4c91e0f59be5b958ba",
+    "outputs/3d-models/christ_the_redeemer/christ_the_redeemer.stl": "f9a844a992dcb5d3f9e23a7445518d7ce48334c2e2a6e30c88d649ebb6f39fd0",
+    "outputs/3d-models/citic_tower/citic_tower.step": "abd7661842de976b1436064f18abbf2558a0ea8c92081fa1f441a17536eccb2b",
+    "outputs/3d-models/citic_tower/citic_tower.stl": "9b24a31d253882efebf22ed36a58c1428ccd0440f1170013327d32480ca81ef7",
+    "outputs/3d-models/colosseum/colosseum.step": "770ca2823794293e57a62513073bd95962d216f2aacd2fee63f28e805152b27f",
+    "outputs/3d-models/colosseum/colosseum.stl": "4093baa67722c68b060f97209efa0e65cf69c8440ee992b49689b0c673f5a7b4",
+    "outputs/3d-models/colossus_of_rhodes/colossus_of_rhodes.step": "df61f16ace72461a42fb35af01491d0b5f5ef18acf6b31fce73b2b52767b9f93",
+    "outputs/3d-models/colossus_of_rhodes/colossus_of_rhodes.stl": "b364be0e9686b2429a14b9e5510a3a042af97b7bfea262fabbd5663fd4f99ed3",
+    "outputs/3d-models/eiffel/eiffel.step": "35e0c6ccfa9e6d7ad1cca60aa5373b1ecdd940c95ce7d865dbc91a4698d4ff0b",
+    "outputs/3d-models/eiffel/eiffel.stl": "1bd7b94563f6394b145aa8bc9217fe1db48ebe980cbd2234a049f7311eab384a",
+    "outputs/3d-models/great_pyramid/great_pyramid.step": "7c7960bb6793a7f98a831c3f5cee183929af572fe1bc80b7d7bfdef31001e53c",
+    "outputs/3d-models/great_pyramid/great_pyramid.stl": "e4974859fb5b719cb745bf560c1599886cdcf869e816103c39580372dc1c3298",
+    "outputs/3d-models/great_wall/great_wall.step": "8cf114b7568d3562d871ee3c0535c2f5edc2afc813c0e884db7d97b29a7b7877",
+    "outputs/3d-models/great_wall/great_wall.stl": "beec861eca383358ba497970f82734d56b9e5c463d160c571e13e636205ff285",
+    "outputs/3d-models/guangzhou_ctf_finance_centre/guangzhou_ctf_finance_centre.step": "20f637267a238a1726b17939dbe44bac2e51c0d7853d8a2b36fdbb26c2165557",
+    "outputs/3d-models/guangzhou_ctf_finance_centre/guangzhou_ctf_finance_centre.stl": "d714a083bdf5269ce48a3747809e5053644694b9cab6c0af598c30a59180fff8",
+    "outputs/3d-models/gundam_exia/gundam_exia.step": "a501e1a692a6932d48d39cc531eee5fb1a7a1c46d97f89e18395b74261f43c9a",
+    "outputs/3d-models/gundam_exia/gundam_exia.stl": "cf039068a3ad7589270df4f4e18d19184ef6f6094f0e6d1fd442c9a0d9030ad1",
+    "outputs/3d-models/gundam_rx78_2/gundam_rx78_2.step": "9cca019f849128b8938a73efba748286aa49f5720891307c3146b5bd379fca75",
+    "outputs/3d-models/gundam_rx78_2/gundam_rx78_2.stl": "03a8715185d40d5b28af47b757649e2db7612967f259cc7c9d75fbb4eae7f542",
+    "outputs/3d-models/gundam_unicorn/gundam_unicorn.step": "4782c9dc5be70f87feb64bbba99934de044cce2e781c9f705185d39c7520f790",
+    "outputs/3d-models/gundam_unicorn/gundam_unicorn.stl": "b02b96fbe9fd632a05989d3ded7772d672e32f4a39b6086221f13ea79b28cfe4",
+    "outputs/3d-models/gundam_zaku_ii/gundam_zaku_ii.step": "b298e421ef0c270d6420354be0fcee40ba18fa878ecc22cc263f92e6f4562f6f",
+    "outputs/3d-models/gundam_zaku_ii/gundam_zaku_ii.stl": "a399087420cf59d47111475e262006144b989479b4e68a2cbda1324e4aa24261",
+    "outputs/3d-models/halong_bay/halong_bay.step": "8e207a8205a59050bd5357ff13d954748defa5d67896f9ad55cb456eca36cc1e",
+    "outputs/3d-models/halong_bay/halong_bay.stl": "63004ca138c9f55fdd0ca3436e4e238acf740741d8aafeada86bbbc6b4c3f452",
+    "outputs/3d-models/hanging_gardens/hanging_gardens.step": "c99577d4c6489d0fa1ffc1f5ff15500329a8f9f430ace88fc9c09f410f75680b",
+    "outputs/3d-models/hanging_gardens/hanging_gardens.stl": "c5c80ad6228415218bad3bdd51d08d726553269c482f840bbb7dbcc35faa0745",
+    "outputs/3d-models/iguazu_falls/iguazu_falls.step": "c9bda4fcd854a38418b93036aed4f707a38736a2897c291b8ee2b2dd8cb08746",
+    "outputs/3d-models/iguazu_falls/iguazu_falls.stl": "c178588354073469d5023ec5ec7adedfeeec44d6dba9e958ca67d0c791638d7d",
+    "outputs/3d-models/jeju_island/jeju_island.step": "238cc70cc5ad61b0902554066341b608a0864481d545281e7ddc963a1d2b56a5",
+    "outputs/3d-models/jeju_island/jeju_island.stl": "6725edec62e6d69430a53067e04e0cd94cd61be98e504fa2d8c6e279164d0dc7",
+    "outputs/3d-models/kobochan/build_kobochan.py": "3d67d6e416e3c0ded85acabb7efd324506fdd9fa4aeb6ddce1243a5b4811e7fa",
+    "outputs/3d-models/kobochan/kobochan_form3_100mm.step": "4849c756e3613c2850cf04f1025207de2ceaaea78391975d7de1ca9609210cb1",
+    "outputs/3d-models/kobochan/kobochan_form3_100mm.stl": "f9b59006e7d6897ec061b687056626262ba57c8cb6bb8c446bb457e2f79ba45e",
+    "outputs/3d-models/kobochan/kobochan_form3_100mm_tilt25_unsupported.stl": "542244569b65bf9e3c36ac3090b1988f56136d0701469f8383707dae558f0d9b",
+    "outputs/3d-models/komodo_island/komodo_island.step": "217b606cf6714e05bfa7c2c74dd0de7bc532e15bf88d1ca326d79550618476bd",
+    "outputs/3d-models/komodo_island/komodo_island.stl": "2d1ad0e390ab6dba53faef766766d90f3f46f16d64aabd24a89282d2f801365a",
+    "outputs/3d-models/lighthouse_of_alexandria/lighthouse_of_alexandria.step": "374e10e78805bbaa1f6aadbc76eb357f4e1f9e970e44563fceadf63719effc55",
+    "outputs/3d-models/lighthouse_of_alexandria/lighthouse_of_alexandria.stl": "11776c62799112cca6f68c45fecbc9b1ec86dfd7cfe493995db6e1606e6b97e4",
+    "outputs/3d-models/lotte_world_tower/lotte_world_tower.step": "4ad4a03469156bc63c5187b1ea8cd2153c0e1e2472c15a6bdad86d1836d4494e",
+    "outputs/3d-models/lotte_world_tower/lotte_world_tower.stl": "49bc0f6ca864b34a53a9918d55714e38f0d0d1d4e6937eb2bf6dcdad2502ef63",
+    "outputs/3d-models/machu_picchu/machu_picchu.step": "ff875e7d0ad8907ae19a17a9b2ffb628326b75c5f1fe52bcc17c285ee6a186e6",
+    "outputs/3d-models/machu_picchu/machu_picchu.stl": "78c5e723af12b5c302df857e19e9f66d40cd9ebc2aeb0e8b4abe4a7042390c92",
+    "outputs/3d-models/mausoleum_at_halicarnassus/mausoleum_at_halicarnassus.step": "c41623a9e19aec8eb14e22e0fbf37143bda4a6073084765ad2fded3bab20034d",
+    "outputs/3d-models/mausoleum_at_halicarnassus/mausoleum_at_halicarnassus.stl": "8131ab9a0c2d7220aa32d1b7ea8ef29d2a948f9598fe59781c6041b938c37a09",
+    "outputs/3d-models/mbs/mbs.step": "e7fa70b229c95f504f91cfb67e6b8bbe85b002e71d67eb5f32b2ae1f0a91eeeb",
+    "outputs/3d-models/merdeka_118/merdeka_118.step": "d39c73f463eab1b44266e12347d9c4731f0e0323bed2b3d6e5f6feb64933b8bf",
+    "outputs/3d-models/merdeka_118/merdeka_118.stl": "962c18edc3226fab9973156493673eb0c05e854406b7ef925f45f2d652b2e2f4",
+    "outputs/3d-models/one_world_trade_center/one_world_trade_center.step": "eb9fb9534be60cfe2a8171ba11cda7dd154e37d4691537fb7b857a4418ba74c5",
+    "outputs/3d-models/one_world_trade_center/one_world_trade_center.stl": "cd01963a5dbd6b7e9130f59c7eac9e0fc048e742a26daa1314e6a500d2491a16",
+    "outputs/3d-models/petra/petra.step": "f00272a74411f65382e450e344ecea881e7f494e0daa88f6463414d4589e9c24",
+    "outputs/3d-models/petra/petra.stl": "5c10a75f4271291798ebf049b4f972c42edf9177c7e117b29b0ba49b0c2af911",
+    "outputs/3d-models/petronas_towers/petronas_towers.step": "683369e036ee38b181b6723db1589fbc5dfa5a127ed27a4876ac11e32f7aeb31",
+    "outputs/3d-models/petronas_towers/petronas_towers.stl": "aeeb09f75c6b54050dab6196ce0e49e21c5007d36578fbbc1ed4b515125be373",
+    "outputs/3d-models/ping_an_finance_center/ping_an_finance_center.step": "1cf1689e679654ec21b4d8fb64a3df2c37af93c1d3ab75ac36a428d42ca97595",
+    "outputs/3d-models/ping_an_finance_center/ping_an_finance_center.stl": "d74df4282b2e9cfa8234c3274b42abfaf24d5bafb7b651f60416ef8dc39cfbef",
+    "outputs/3d-models/puerto_princesa/puerto_princesa.step": "e41ae56132550a107cc64007b7369e99f455bd7ffe6710c46a045477c04bc55e",
+    "outputs/3d-models/puerto_princesa/puerto_princesa.stl": "eab73d5530b41deca604ab26424607450a921989283d3f35b53863845eb02cd6",
+    "outputs/3d-models/shanghai_tower/shanghai_tower.step": "2c5c44c93dda359d7dc79c06ba39e03755bbdbc4e4a35d86ff088cf4ee6f1d90",
+    "outputs/3d-models/shanghai_tower/shanghai_tower.stl": "a372e19551fd2343788fba0b6fba02b901b2f0f1b10200f4553fc85642968d84",
+    "outputs/3d-models/snoopy/snoopy.step": "1852c7d5cc314ec3ac8c270c5245b1fab41fd79f04b0c0399488c816db9555b3",
+    "outputs/3d-models/snoopy/snoopy.stl": "2110ca95f28a023cb9041659327eabacd06daf2f92e63e5ffa978a69bca70bbd",
+    "outputs/3d-models/statue_of_zeus/statue_of_zeus.step": "ed7b531f343c1c3aec751e09c6e5bf7f5d8e394f26c5ac5483607f8a98c280cb",
+    "outputs/3d-models/statue_of_zeus/statue_of_zeus.stl": "26b389d2bdbddf7831d4bc2deda622de9c24c708bb349131ad12dba7e85962cb",
+    "outputs/3d-models/table_mountain/table_mountain.step": "6531c90f3a4ec58991135b65e171bbd1f41223a4e7a86f4b89db6cae6083694d",
+    "outputs/3d-models/table_mountain/table_mountain.stl": "5a0ac9bce87f0ff7bed4295b20d5d6488cfe8622033be6181015a7dfc54f3172",
+    "outputs/3d-models/taipei_101/taipei_101.step": "78650b00236b9adc8b9f9f10f99d88b8267a625e01d379c5bf1a2b73189b2c8b",
+    "outputs/3d-models/taipei_101/taipei_101.stl": "314ce92f48e3a6c3ec95b4342c3cff1a633bc17350d2f1c1156dc46b2934386e",
+    "outputs/3d-models/taj_mahal/taj_mahal.step": "efd7d9f981837664862f519563ed4a0fe24045ab3ceda65862c9c7504240a669",
+    "outputs/3d-models/taj_mahal/taj_mahal.stl": "1589f057739cd97f1c244e19a2962e6e5bb2599db93331030acfd66fb76450dc",
+    "outputs/3d-models/temple_of_artemis/temple_of_artemis.step": "a3446d8dc4d6b4079ae3ad8b77387c99bcea2265ca9b2c17a11739812160ea53",
+    "outputs/3d-models/temple_of_artemis/temple_of_artemis.stl": "7f7d2135f63cb2dfb655903aa8e8a1baac7223b750db122ad8080fd9246784a7",
+    "outputs/3d-models/tianjin_ctf_finance_centre/tianjin_ctf_finance_centre.step": "ceabe02a89a71fe6f76b22262b1d1e42edb4e0a2b60c4165dafd552146dc0982",
+    "outputs/3d-models/tianjin_ctf_finance_centre/tianjin_ctf_finance_centre.stl": "01c035c70f2a329a11fd87cfef4585f1329a77d10fbddfae0ae9d023edbf5e53",
+    "outputs/bracket.step": "45133d1ff8e6157173698a86300854a0f5233f757db292931d67fa9d74851b04",
+    "outputs/bracket.stl": "1facfef059890bb32e1779fcf4f9548a06a0641f93d228da238d90530bfcaf4b",
+    "outputs/eiffel/eiffel_tower.step": "35e0c6ccfa9e6d7ad1cca60aa5373b1ecdd940c95ce7d865dbc91a4698d4ff0b",
+    "outputs/eiffel/eiffel_tower_preview.stl": "1bd7b94563f6394b145aa8bc9217fe1db48ebe980cbd2234a049f7311eab384a",
+    "outputs/mbs/model.glb": "cb3021432ea9288268da62fcb71d23aa3b537830165a13c4db000714a9d20aa4",
+    "outputs/mbs/model.step": "e7fa70b229c95f504f91cfb67e6b8bbe85b002e71d67eb5f32b2ae1f0a91eeeb",
+    "outputs/triposr/0/mesh.obj": "2a77091264482fc0c2d2da1c64258d6ad6ce80d92530a887b68b16d3849aff0c"
+  },
+  "opened": {
+    "outputs/3d-models/abraj_al_bait/abraj_al_bait.stl": {
+      "mesh_objects": 1,
+      "triangles": 2144,
+      "vertices": 1074
+    },
+    "outputs/3d-models/amazon_rainforest/amazon_rainforest.stl": {
+      "mesh_objects": 1,
+      "triangles": 69356,
+      "vertices": 34680
+    },
+    "outputs/3d-models/burj_khalifa/burj_khalifa.stl": {
+      "mesh_objects": 1,
+      "triangles": 3038,
+      "vertices": 1521
+    },
+    "outputs/3d-models/chichen_itza/chichen_itza.stl": {
+      "mesh_objects": 1,
+      "triangles": 184,
+      "vertices": 94
+    },
+    "outputs/3d-models/christ_the_redeemer/christ_the_redeemer.stl": {
+      "mesh_objects": 1,
+      "triangles": 4504,
+      "vertices": 2254
+    },
+    "outputs/3d-models/citic_tower/citic_tower.stl": {
+      "mesh_objects": 1,
+      "triangles": 60,
+      "vertices": 32
+    },
+    "outputs/3d-models/colosseum/colosseum.stl": {
+      "mesh_objects": 1,
+      "triangles": 2980,
+      "vertices": 1490
+    },
+    "outputs/3d-models/colossus_of_rhodes/colossus_of_rhodes.stl": {
+      "mesh_objects": 1,
+      "triangles": 8086,
+      "vertices": 4045
+    },
+    "outputs/3d-models/eiffel/eiffel.stl": {
+      "mesh_objects": 1,
+      "triangles": 1744,
+      "vertices": 858
+    },
+    "outputs/3d-models/great_pyramid/great_pyramid.stl": {
+      "mesh_objects": 1,
+      "triangles": 36,
+      "vertices": 20
+    },
+    "outputs/3d-models/great_wall/great_wall.stl": {
+      "mesh_objects": 1,
+      "triangles": 652,
+      "vertices": 328
+    },
+    "outputs/3d-models/guangzhou_ctf_finance_centre/guangzhou_ctf_finance_centre.stl": {
+      "mesh_objects": 1,
+      "triangles": 2296,
+      "vertices": 1150
+    },
+    "outputs/3d-models/gundam_exia/gundam_exia.stl": {
+      "mesh_objects": 1,
+      "triangles": 866,
+      "vertices": 435
+    },
+    "outputs/3d-models/gundam_rx78_2/gundam_rx78_2.stl": {
+      "mesh_objects": 1,
+      "triangles": 292,
+      "vertices": 148
+    },
+    "outputs/3d-models/gundam_unicorn/gundam_unicorn.stl": {
+      "mesh_objects": 1,
+      "triangles": 256,
+      "vertices": 130
+    },
+    "outputs/3d-models/gundam_zaku_ii/gundam_zaku_ii.stl": {
+      "mesh_objects": 1,
+      "triangles": 6896,
+      "vertices": 3450
+    },
+    "outputs/3d-models/halong_bay/halong_bay.stl": {
+      "mesh_objects": 1,
+      "triangles": 11106,
+      "vertices": 5555
+    },
+    "outputs/3d-models/hanging_gardens/hanging_gardens.stl": {
+      "mesh_objects": 1,
+      "triangles": 34848,
+      "vertices": 17426
+    },
+    "outputs/3d-models/iguazu_falls/iguazu_falls.stl": {
+      "mesh_objects": 1,
+      "triangles": 502,
+      "vertices": 253
+    },
+    "outputs/3d-models/jeju_island/jeju_island.stl": {
+      "mesh_objects": 1,
+      "triangles": 2264,
+      "vertices": 1134
+    },
+    "outputs/3d-models/kobochan/kobochan_form3_100mm.stl": {
+      "mesh_objects": 1,
+      "triangles": 144348,
+      "vertices": 72174
+    },
+    "outputs/3d-models/kobochan/kobochan_form3_100mm_tilt25_unsupported.stl": {
+      "mesh_objects": 1,
+      "triangles": 144348,
+      "vertices": 72174
+    },
+    "outputs/3d-models/komodo_island/komodo_island.stl": {
+      "mesh_objects": 1,
+      "triangles": 4192,
+      "vertices": 2098
+    },
+    "outputs/3d-models/lighthouse_of_alexandria/lighthouse_of_alexandria.stl": {
+      "mesh_objects": 1,
+      "triangles": 2190,
+      "vertices": 1097
+    },
+    "outputs/3d-models/lotte_world_tower/lotte_world_tower.stl": {
+      "mesh_objects": 1,
+      "triangles": 4906,
+      "vertices": 2455
+    },
+    "outputs/3d-models/machu_picchu/machu_picchu.stl": {
+      "mesh_objects": 1,
+      "triangles": 160,
+      "vertices": 82
+    },
+    "outputs/3d-models/mausoleum_at_halicarnassus/mausoleum_at_halicarnassus.stl": {
+      "mesh_objects": 1,
+      "triangles": 1732,
+      "vertices": 868
+    },
+    "outputs/3d-models/merdeka_118/merdeka_118.stl": {
+      "mesh_objects": 1,
+      "triangles": 6686,
+      "vertices": 3345
+    },
+    "outputs/3d-models/one_world_trade_center/one_world_trade_center.stl": {
+      "mesh_objects": 1,
+      "triangles": 5360,
+      "vertices": 2682
+    },
+    "outputs/3d-models/petra/petra.stl": {
+      "mesh_objects": 1,
+      "triangles": 1102,
+      "vertices": 553
+    },
+    "outputs/3d-models/petronas_towers/petronas_towers.stl": {
+      "mesh_objects": 1,
+      "triangles": 15336,
+      "vertices": 7670
+    },
+    "outputs/3d-models/ping_an_finance_center/ping_an_finance_center.stl": {
+      "mesh_objects": 1,
+      "triangles": 36,
+      "vertices": 20
+    },
+    "outputs/3d-models/puerto_princesa/puerto_princesa.stl": {
+      "mesh_objects": 1,
+      "triangles": 9210,
+      "vertices": 4607
+    },
+    "outputs/3d-models/shanghai_tower/shanghai_tower.stl": {
+      "mesh_objects": 1,
+      "triangles": 1100,
+      "vertices": 552
+    },
+    "outputs/3d-models/snoopy/snoopy.stl": {
+      "mesh_objects": 1,
+      "triangles": 2934,
+      "vertices": 1469
+    },
+    "outputs/3d-models/statue_of_zeus/statue_of_zeus.stl": {
+      "mesh_objects": 1,
+      "triangles": 4850,
+      "vertices": 2427
+    },
+    "outputs/3d-models/table_mountain/table_mountain.stl": {
+      "mesh_objects": 1,
+      "triangles": 24,
+      "vertices": 14
+    },
+    "outputs/3d-models/taipei_101/taipei_101.stl": {
+      "mesh_objects": 1,
+      "triangles": 2030,
+      "vertices": 1017
+    },
+    "outputs/3d-models/taj_mahal/taj_mahal.stl": {
+      "mesh_objects": 1,
+      "triangles": 18460,
+      "vertices": 9232
+    },
+    "outputs/3d-models/temple_of_artemis/temple_of_artemis.stl": {
+      "mesh_objects": 1,
+      "triangles": 4128,
+      "vertices": 2066
+    },
+    "outputs/3d-models/tianjin_ctf_finance_centre/tianjin_ctf_finance_centre.stl": {
+      "mesh_objects": 1,
+      "triangles": 3304,
+      "vertices": 1654
+    },
+    "outputs/bracket.stl": {
+      "mesh_objects": 1,
+      "triangles": 2044,
+      "vertices": 1016
+    },
+    "outputs/eiffel/eiffel_tower_preview.stl": {
+      "mesh_objects": 1,
+      "triangles": 1744,
+      "vertices": 858
+    },
+    "outputs/mbs/model.glb": {
+      "mesh_objects": 4,
+      "triangles": 662,
+      "vertices": 678
+    },
+    "outputs/triposr/0/mesh.obj": {
+      "mesh_objects": 1,
+      "triangles": 83732,
+      "vertices": 41864
+    }
+  },
+  "schema": 1
+}
