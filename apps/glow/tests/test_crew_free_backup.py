@@ -53,6 +53,8 @@ async function fakeFetch(url, options) {
   if (step === "empty") return answer("");
   if (step === "limit") return json(429, { error: { message: "Rate limit exceeded" } });
   if (step === "limit main") return json(402, { error: { message: "Free limit reached. Retry after 20 s" } });
+  if (step === "used up") return json(429, { message: "API rate limit exceeded" }, { "retry-after": "798638" });
+  if (step === "no tokens") return json(429, { error: { message: "Your free token allowance has been reached. Please retry in 89437 seconds." } });
   if (typeof step === "number") return json(step, { error: { message: 'Invalid model or alias: "x"' } });
   return answer(step);
 }
@@ -129,6 +131,26 @@ class CrewFreeBackupTests(unittest.TestCase):
         result = self.ask({"main": 400, "others": "limit"})
         self.assertIn("free AIs are all busy", result["replies"][0])
         self.assertEqual(len(result["calls"]), 1 + 5 * 6)
+
+    def test_used_up_services_are_left_alone_and_the_message_says_until_when(self):
+        result = self.ask({"main": 400, "default": "no tokens", "others": "used up"}, asks=2)
+        for reply in result["replies"]:
+            self.assertIn("allowance is used up", reply)
+            self.assertIn("about 25 hours", reply)
+        self.assertEqual(result["who"].count("main"), 2)
+        self.assertEqual(len(result["calls"]), 1 + 5 + 1)
+        self.assertEqual(result["waits"], [])
+
+    def test_a_used_up_service_is_asked_again_after_the_stated_time(self):
+        result = self.ask({"main": 400, "default": ["no tokens", "back"], "others": "used up"}, asks=2, gapMs=90000 * 1000)
+        self.assertEqual(result["replies"][1], "back")
+
+    def test_only_services_with_allowance_left_are_waited_for(self):
+        result = self.ask({"main": 400, "default": ["limit", "limit", "mine"], "others": "used up"})
+        self.assertEqual(result["replies"], ["mine"])
+        self.assertEqual(result["who"], ["main", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b", "Qwen3.5-397B-A17B",
+                                         "Mistral-Small-3.2-24B-Instruct-2506"] + ["default"] * 3)
+        self.assertEqual(result["waits"], [20000, 20000])
 
     def test_empty_backup_answer_moves_to_the_next(self):
         result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": "empty", "others": "full"})

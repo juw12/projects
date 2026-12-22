@@ -118,7 +118,7 @@
   }
   function freeLimitSeconds(status, detail, headerSeconds) {
     if (status !== 402 && status !== 429) return 0;
-    const stated = /retry after\s+(\d+)\s*s/i.exec(detail || '');
+    const stated = /retry (?:after|in)\s+(\d+)\s*s/i.exec(detail || '');
     if (stated) return Number(stated[1]);
     if (headerSeconds) return headerSeconds;
     return /free limit|rate limit|too many/i.test(detail || '') || status === 429 ? 15 : 0;
@@ -135,8 +135,17 @@
   ];
   const MAIN_FREE_REST_MS = 30 * 60000; // how long the main service is left alone after it failed
   const BACKUP_ROUNDS = 6;              // how often all backups are asked before a request gives up
+  const LONG_LIMIT_S = 120;             // a longer stated wait is a used-up allowance: that service is left alone until then
+  const backupRestsUntil = new Map();
   let mainFreeRestsUntil = 0;
   let backupTurn = 0;
+  const backupRests = item => (backupRestsUntil.get(item.value) || 0) > Date.now();
+  function usedUpMessage(backups) {
+    if (!backups.length || !backups.every(backupRests)) return '';
+    const hours = (Math.min(...backups.map(item => backupRestsUntil.get(item.value))) - Date.now()) / 3600000;
+    const wait = hours < 1 ? 'an hour' : hours < 36 ? `${Math.ceil(hours)} hours` : `${Math.ceil(hours / 24)} days`;
+    return `The free AI allowance is used up. The first free AI is back in about ${wait}. Sign in to use Glow AI with your own account.`;
+  }
   function glowFreeBackups() {
     const locale = window.GlowLocale;
     return GLOW_FREE_BACKUPS.filter(item => !locale || !locale.modelAllowed || locale.modelAllowed(item.value));
@@ -589,15 +598,19 @@
 
     const backups = s.provider === 'glow' ? glowFreeBackups() : [];
     let onBackup = false;
-    let backupsAsked = 0;
+    let askedThisRound = 0;
+    let rounds = 0;
     let silences = 0; // dropped or unanswered requests in a row: this device may be offline
     const askBackup = () => {
+      if (backups.every(backupRests)) return false;
+      while (backupRests(backups[backupTurn % backups.length])) backupTurn += 1;
       const backup = backups[backupTurn % backups.length];
       onBackup = true;
       url = backup.url;
       body.model = backup.value.split('::')[1];
       delete body.reasoning_effort; // only the main service's model takes these
       delete body.seed;
+      return true;
     };
     // After a failure: move on to a backup, or to the next one. false when there is nothing left to try.
     const nextFreeAi = async (waitSeconds = 0) => {
@@ -606,17 +619,20 @@
         mainFreeRestsUntil = Date.now() + MAIN_FREE_REST_MS;
         slowNotice('The usual Glow Free AI is not answering, so the crew carries on with a free backup AI.');
       } else {
+        if (waitSeconds > LONG_LIMIT_S) backupRestsUntil.set(backups[backupTurn % backups.length].value, Date.now() + waitSeconds * 1000);
+        else askedThisRound += 1;
         backupTurn += 1;
-        backupsAsked += 1;
-        if (backupsAsked >= backups.length * BACKUP_ROUNDS) return false;
-        if (backupsAsked % backups.length === 0) {
+        const ready = backups.filter(item => !backupRests(item)).length;
+        if (ready && askedThisRound >= ready) {
+          askedThisRound = 0;
+          rounds += 1;
+          if (rounds >= BACKUP_ROUNDS) return false;
           const seconds = Math.min(Math.max(waitSeconds, 20), 60);
           slowNotice(`The free AIs are all busy, so the crew waits ${seconds} s and carries on.`);
           await sleepUnlessAborted(seconds * 1000, signal);
         }
       }
-      askBackup();
-      return true;
+      return askBackup();
     };
     if (backups.length && Date.now() < mainFreeRestsUntil) askBackup();
 
@@ -667,14 +683,15 @@
       }
       if (onBackup) {
         // A busy or failing backup hands over to the next one at once; each has its own limit.
-        if (await nextFreeAi(retryAfter)) {
+        if (await nextFreeAi(freeLimitSeconds(res.status, detail, retryAfter))) {
           attempt = -1;
           continue;
         }
-        throw new Error(`The free AIs are all busy (last answer ${res.status}: ${detail}). Try again in a few minutes, or sign in for faster Glow AI models.`);
+        throw new Error(usedUpMessage(backups) || `The free AIs are all busy (last answer ${res.status}: ${detail}). Try again in a few minutes, or sign in for faster Glow AI models.`);
       }
       const limitSeconds = s.provider === 'glow' ? freeLimitSeconds(res.status, detail, retryAfter) : 0;
-      if (limitSeconds && limitWaits < 6) {
+      const usedUp = limitSeconds > LONG_LIMIT_S;
+      if (limitSeconds && !usedUp && limitWaits < 6) {
         limitWaits += 1;
         attempt -= 1; // waiting out the free limit doesn't use up the normal retries
         const seconds = Math.min(limitSeconds, 60) + 1;
@@ -687,7 +704,7 @@
         await sleepUnlessAborted(seconds * 1000, signal);
         continue;
       }
-      if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+      if (!usedUp && (res.status === 429 || res.status >= 500) && attempt < 3) {
         await sleepUnlessAborted(Math.max(retryAfter * 1000, [2500, 6000, 12000][attempt]), signal);
         continue;
       }
@@ -698,7 +715,7 @@
       if (/turnstile/i.test(detail) && /^(localhost|127\.)/.test(location.hostname)) {
         throw new Error('Glow Free does not accept requests from localhost. Open the live site (github.io), or add your own API key in AI settings.');
       }
-      throw new Error(`AI provider error ${res.status}: ${detail}`);
+      throw new Error(usedUpMessage(backups) || `AI provider error ${res.status}: ${detail}`);
     }
 
     const contentType = res.headers.get('content-type') || '';
@@ -1460,7 +1477,7 @@
           step.finishedAt = Date.now();
           botEvent(run, step.bot, 'error', err.message);
           // Provider/auth errors stop the run; tool errors let the team continue.
-          if (/AI provider error|API key/.test(err.message)) throw err;
+          if (/AI provider error|API key|allowance is used up/.test(err.message)) throw err;
         }
         changed(run);
       }
