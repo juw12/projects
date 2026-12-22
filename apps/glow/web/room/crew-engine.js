@@ -143,8 +143,8 @@
   function usedUpMessage(backups) {
     if (!backups.length || !backups.every(backupRests)) return '';
     const hours = (Math.min(...backups.map(item => backupRestsUntil.get(item.value))) - Date.now()) / 3600000;
-    const wait = hours < 1 ? 'an hour' : hours < 36 ? `${Math.ceil(hours)} hours` : `${Math.ceil(hours / 24)} days`;
-    return `The free AI allowance is used up. The first free AI is back in about ${wait}. Sign in to use Glow AI with your own account.`;
+    const wait = hours < 1 ? 'less than an hour' : hours < 36 ? `about ${Math.ceil(hours)} hours` : `about ${Math.ceil(hours / 24)} days`;
+    return `The free AI allowance is used up. The first free AI is back in ${wait}. Sign in to use Glow AI with your own account.`;
   }
   function glowFreeBackups() {
     const locale = window.GlowLocale;
