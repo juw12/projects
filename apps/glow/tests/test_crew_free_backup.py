@@ -168,13 +168,19 @@ class CrewFreeBackupTests(unittest.TestCase):
         self.assertEqual([item["url"] for item in found], ["https://example.com/1", "https://example.com/5"])
         self.assertTrue(found[1]["snippet"].startswith("(5d ago)"))
 
-    def test_empty_news_search_is_tried_again_with_a_plainer_query(self):
-        page = "\n\n".join(f"1d\n\n## [Printer story number {n}](https://example.com/{n})\n\nWhat happened." for n in (1, 2))
-        for first in ("No results found", 429):
+    def test_blocked_bing_news_uses_the_news_feed_with_a_plainer_query(self):
+        link = "https://news.google.com/rss/articles/{}?oc=5"
+        feed = "Title: feed\n\nMarkdown Content:\n" + "\n\n".join(
+            f"### [Printer story {n} - Paper {n}]({link.format(n)})\n\n[Printer story {n}]({link.format(n)})Paper {n}\n\n"
+            f"[{link.format(n)}]({link.format(n)})  \nTue, 2{n} Dec 2026 13:11:21 GMT" for n in (1, 2))
+        asked_for = "news.google.com/rss/search?q=3D printing market news when:7d"
+        for first in ("No results found", 403):
             found, asked = self.search("top 3 3D printing market news today December 22 2026",
-                                       {"news/search?q=top 3": first, "news/search?q=3D printing market news&": page})
-            self.assertEqual(asked, ["news/search?q=top 3", "news/search?q=3D printing market news&"])
-            self.assertEqual(len(found), 2)
+                                       {"bing.com/news": first, asked_for: feed})
+            self.assertEqual(asked, ["bing.com/news", asked_for])
+            self.assertEqual([item["title"] for item in found], ["Printer story 1 - Paper 1", "Printer story 2 - Paper 2"])
+            self.assertEqual([item["url"] for item in found], [link.format(1), link.format(2)])
+            self.assertEqual(found[1]["snippet"], "Headline only, the article was not read. Published 22 Dec 2026.")
 
     def test_results_for_one_word_of_the_query_are_dropped(self):
         junk = "\n\n".join(f"## [Seal, the animal {n}](https://example.com/{n})\n\nLives in the sea." for n in (1, 2, 3))

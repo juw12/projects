@@ -888,22 +888,30 @@
     return terms.filter(t => text.includes(t)).length >= Math.min(2, terms.length);
   }
 
-  // "top 3 maker news today December 22 2026" -> "maker news": dates and ranking words leave few stories.
+  // The page reader blocks all of Bing for a while when others overload it (403), so Google's public news feed
+  // is the backup. "top 3 maker news today December 22 2026" -> "maker news": it finds nothing for long queries.
   const NEWS_FILLER = /\b(top|latest|recent|newest|today'?s?|this|week|stories|story|\d+|jan(?:uary)?|feb(?:ruary)?|march|april|june|july|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/gi;
   const plainNewsQuery = q => q.replace(NEWS_FILLER, ' ').replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/g, ' ').trim() || q;
+  const newsFeed = q => 'https://news.google.com/rss/search?q=' + encodeURIComponent(plainNewsQuery(q)) + encodeURIComponent(' when:7d');
+
+  // The feed gives title, source and date; its links open the article for a person but not for the reader.
+  function parseNewsFeed(md) {
+    return md.split(/^### (?=\[)/m).slice(1).map(item => {
+      const m = item.match(/^\[(.+)\]\((https:\/\/news\.google\.com\/rss\/articles\/[^\s)]+)\)/);
+      const date = item.match(/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/);
+      return m && { title: m[1], url: m[2], snippet: `Headline only, the article was not read.${date ? ' Published ' + date[0] + '.' : ''}`, headlineOnly: true };
+    }).filter(Boolean).slice(0, 6);
+  }
 
   async function webSearch(query, signal, about = '') {
     const isNews = NEWS_WORDS.test(query + ' ' + about);
-    // The second try asks for a plainer query: the reader is sometimes refused once, or the first query was too narrow.
-    const newsAgain = q => newsEngine(plainNewsQuery(q));
-    for (const engine of isNews ? [newsEngine, newsAgain, ...SEARCH_ENGINES] : SEARCH_ENGINES) {
+    for (const engine of isNews ? [newsEngine, newsFeed, ...SEARCH_ENGINES] : SEARCH_ENGINES) {
       try {
-        if (engine === newsAgain) await sleep(3000);
         const res = await fetch('https://r.jina.ai/' + engine(query), { signal, headers: { 'X-Return-Format': 'markdown' } });
         if (!res.ok) continue;
         const page = await res.text();
-        const results = engine === newsEngine || engine === newsAgain
-          ? parseSearchMarkdown(newsAgeBelowTitle(page))
+        const results = engine === newsEngine ? parseSearchMarkdown(newsAgeBelowTitle(page))
+          : engine === newsFeed ? parseNewsFeed(page)
           : parseSearchMarkdown(page).filter(result => matchesQuery(result, query));
         if (results.length >= 2) return results;
       } catch (err) {
@@ -1226,6 +1234,10 @@
       // 2) Read the top pages
       const sources = [];
       for (const r of results.slice(0, 3)) {
+        if (r.headlineOnly) {
+          sources.push({ ...r, text: r.snippet });
+          continue;
+        }
         botEvent(run, bot, 'tool', 'Reading ' + r.title, 'read_url');
         try {
           const raw = await readUrl(r.url, signal);
