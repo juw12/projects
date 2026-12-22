@@ -871,12 +871,33 @@
     q => 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q)
   ];
 
-  async function webSearch(query, signal) {
-    for (const engine of SEARCH_ENGINES) {
+  // News questions go to Bing News first (the last 7 days): web results for them are mostly home pages.
+  const NEWS_WORDS = /\b(news|headlines?|berita)\b|新闻|新聞/i;
+  const newsEngine = q => 'https://www.bing.com/news/search?q=' + encodeURIComponent(q) + encodeURIComponent('&qft=interval="8"');
+
+  // Bing News prints a story's age ("5d") above its title; the parser reads what is below it.
+  function newsAgeBelowTitle(md) {
+    return md.replace(/^(\d+\s?(?:m|h|d))\s*\n+(## \[.*)$/gm, '$2\n($1 ago)');
+  }
+
+  // Search engines sometimes answer an automated reader with pages for one word of the query only
+  // ("O-ring squeeze" gave the letter O). A result has to share at least two words with the query.
+  function matchesQuery(result, query) {
+    const terms = [...new Set((query.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !STOP_WORDS.has(t)))];
+    const text = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
+    return terms.filter(t => text.includes(t)).length >= Math.min(2, terms.length);
+  }
+
+  async function webSearch(query, signal, about = '') {
+    const isNews = NEWS_WORDS.test(query + ' ' + about);
+    for (const engine of isNews ? [newsEngine, ...SEARCH_ENGINES] : SEARCH_ENGINES) {
       try {
         const res = await fetch('https://r.jina.ai/' + engine(query), { signal, headers: { 'X-Return-Format': 'markdown' } });
         if (!res.ok) continue;
-        const results = parseSearchMarkdown(await res.text());
+        const page = await res.text();
+        const results = engine === newsEngine
+          ? parseSearchMarkdown(newsAgeBelowTitle(page))
+          : parseSearchMarkdown(page).filter(result => matchesQuery(result, query));
         if (results.length >= 2) return results;
       } catch (err) {
         if (err.name === 'AbortError') throw err;
@@ -891,7 +912,7 @@
       title: r.title,
       url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(r.title.replace(/ /g, '_')),
       snippet: r.snippet.replace(/<[^>]+>/g, '')
-    }));
+    })).filter(result => matchesQuery(result, query));
   }
 
   async function readUrl(url, signal, maxChars = 40000) {
@@ -1192,7 +1213,7 @@
       });
       query = query.replace(/["\n]/g, ' ').trim().slice(0, 120) || step.task.slice(0, 100);
       botEvent(run, bot, 'tool', 'Searching: ' + query, 'web_search');
-      const results = await webSearch(query, signal);
+      const results = await webSearch(query, signal, step.task);
       // 2) Read the top pages
       const sources = [];
       for (const r of results.slice(0, 3)) {

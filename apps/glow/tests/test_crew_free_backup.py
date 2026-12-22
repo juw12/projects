@@ -1,4 +1,4 @@
-"""Glow Free keeps answering in GlowRoom and GlowLead when its main service fails.
+"""Glow Free keeps answering in GlowRoom and GlowLead when its main service fails, and research keeps to the question.
 
 Runs the real crew engine in Node with a fake network and fast timers: no AI service is called.
 """
@@ -35,6 +35,11 @@ const json = (status, value, headers = {}) => new Response(JSON.stringify(value)
 const answer = (text) => json(200, { choices: [{ message: { content: text } }] });
 
 async function fakeFetch(url, options) {
+  if (input.pages) {
+    const engine = Object.keys(input.pages).find((part) => decodeURIComponent(url).includes(part));
+    calls.push({ who: engine || url });
+    return new Response(engine ? input.pages[engine] : "", { status: 200 });
+  }
   const body = JSON.parse(options.body);
   const host = new URL(url).host;
   const who = host === MAIN ? "main" : body.model;
@@ -61,6 +66,11 @@ window.window = window;
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(input.engine, "utf8"), context);
 (async () => {
+  if (input.search) {
+    const found = await context.window.CrewEngine.tools.webSearch(input.search, undefined, input.about);
+    process.stdout.write(JSON.stringify({ found, calls }));
+    process.exit(0);
+  }
   const replies = [];
   for (let i = 0; i < (input.asks || 1); i += 1) {
     if (i) clock += input.gapMs || 0;
@@ -134,6 +144,39 @@ class CrewFreeBackupTests(unittest.TestCase):
     def test_region_rules_hide_a_backup(self):
         result = self.ask({"main": 400, "others": "ok"}, hidden=["ovh::Meta-Llama-3_3-70B-Instruct"])
         self.assertEqual(result["who"], ["main", "gpt-oss-120b"])
+
+    WIKI = json.dumps({"query": {"search": [
+        {"title": "O-ring", "snippet": "An O-ring is a <b>seal</b> kept in a groove with some squeeze"},
+        {"title": "Christmas television episodes", "snippet": "A list of static things"},
+    ]}})
+    ROBOT_CHECK = "Please complete the following challenge to confirm this search was made by a human."
+
+    def search(self, query, pages, about=""):
+        payload = json.dumps({"engine": str(ENGINE), "search": query, "about": about, "pages": pages})
+        done = subprocess.run(["node", "-e", HARNESS], input=payload, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        return result["found"], [call["who"] for call in result["calls"]]
+
+    def test_news_questions_ask_bing_news_and_keep_the_age(self):
+        page = "\n\n".join(f"{n}d\n\n## [Printer story number {n}](https://example.com/{n})\n\nWhat happened." for n in (1, 5))
+        found, asked = self.search("3D printing stories today", {"bing.com/news": page}, about="Research today's maker news")
+        self.assertEqual(asked, ["bing.com/news"])
+        self.assertEqual([item["url"] for item in found], ["https://example.com/1", "https://example.com/5"])
+        self.assertTrue(found[1]["snippet"].startswith("(5d ago)"))
+
+    def test_results_for_one_word_of_the_query_are_dropped(self):
+        junk = "\n\n".join(f"## [Seal, the animal {n}](https://example.com/{n})\n\nLives in the sea." for n in (1, 2, 3))
+        found, asked = self.search("O-ring squeeze percentage static seal", {
+            "duckduckgo.com": self.ROBOT_CHECK, "bing.com/search": junk, "wikipedia.org": self.WIKI})
+        self.assertEqual([item["title"] for item in found], ["O-ring"])
+        self.assertNotIn("bing.com/news", asked)
+
+    def test_matching_web_results_are_kept(self):
+        page = "\n\n".join(f"## [Static seal squeeze guide {n}](https://example.com/{n})\n\nO-ring data." for n in (1, 2))
+        found, _ = self.search("O-ring squeeze percentage static seal", {"duckduckgo.com": self.ROBOT_CHECK, "bing.com/search": page})
+        self.assertEqual(len(found), 2)
 
 
 if __name__ == "__main__":
