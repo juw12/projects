@@ -888,14 +888,21 @@
     return terms.filter(t => text.includes(t)).length >= Math.min(2, terms.length);
   }
 
+  // "top 3 maker news today December 22 2026" -> "maker news": dates and ranking words leave few stories.
+  const NEWS_FILLER = /\b(top|latest|recent|newest|today'?s?|this|week|stories|story|\d+|jan(?:uary)?|feb(?:ruary)?|march|april|june|july|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/gi;
+  const plainNewsQuery = q => q.replace(NEWS_FILLER, ' ').replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/g, ' ').trim() || q;
+
   async function webSearch(query, signal, about = '') {
     const isNews = NEWS_WORDS.test(query + ' ' + about);
-    for (const engine of isNews ? [newsEngine, ...SEARCH_ENGINES] : SEARCH_ENGINES) {
+    // The second try asks for a plainer query: the reader is sometimes refused once, or the first query was too narrow.
+    const newsAgain = q => newsEngine(plainNewsQuery(q));
+    for (const engine of isNews ? [newsEngine, newsAgain, ...SEARCH_ENGINES] : SEARCH_ENGINES) {
       try {
+        if (engine === newsAgain) await sleep(3000);
         const res = await fetch('https://r.jina.ai/' + engine(query), { signal, headers: { 'X-Return-Format': 'markdown' } });
         if (!res.ok) continue;
         const page = await res.text();
-        const results = engine === newsEngine
+        const results = engine === newsEngine || engine === newsAgain
           ? parseSearchMarkdown(newsAgeBelowTitle(page))
           : parseSearchMarkdown(page).filter(result => matchesQuery(result, query));
         if (results.length >= 2) return results;
@@ -1213,7 +1220,9 @@
       });
       query = query.replace(/["\n]/g, ' ').trim().slice(0, 120) || step.task.slice(0, 100);
       botEvent(run, bot, 'tool', 'Searching: ' + query, 'web_search');
-      const results = await webSearch(query, signal, step.task);
+      // The step's wording can lose the word "news"; with one research step the goal decides too.
+      const onlyResearch = run.steps.filter(s => s.bot === 'explore').length === 1;
+      const results = await webSearch(query, signal, step.task + (onlyResearch ? ' ' + run.goal : ''));
       // 2) Read the top pages
       const sources = [];
       for (const r of results.slice(0, 3)) {

@@ -36,9 +36,11 @@ const answer = (text) => json(200, { choices: [{ message: { content: text } }] }
 
 async function fakeFetch(url, options) {
   if (input.pages) {
-    const engine = Object.keys(input.pages).find((part) => decodeURIComponent(url).includes(part));
-    calls.push({ who: engine || url });
-    return new Response(engine ? input.pages[engine] : "", { status: 200 });
+    const address = decodeURIComponent(decodeURIComponent(url));
+    const engine = Object.keys(input.pages).find((part) => address.includes(part));
+    calls.push({ who: engine || url, address });
+    const page = engine ? input.pages[engine] : "";
+    return typeof page === "number" ? new Response("", { status: page }) : new Response(page, { status: 200 });
   }
   const body = JSON.parse(options.body);
   const host = new URL(url).host;
@@ -165,6 +167,14 @@ class CrewFreeBackupTests(unittest.TestCase):
         self.assertEqual(asked, ["bing.com/news"])
         self.assertEqual([item["url"] for item in found], ["https://example.com/1", "https://example.com/5"])
         self.assertTrue(found[1]["snippet"].startswith("(5d ago)"))
+
+    def test_empty_news_search_is_tried_again_with_a_plainer_query(self):
+        page = "\n\n".join(f"1d\n\n## [Printer story number {n}](https://example.com/{n})\n\nWhat happened." for n in (1, 2))
+        for first in ("No results found", 429):
+            found, asked = self.search("top 3 3D printing market news today December 22 2026",
+                                       {"news/search?q=top 3": first, "news/search?q=3D printing market news&": page})
+            self.assertEqual(asked, ["news/search?q=top 3", "news/search?q=3D printing market news&"])
+            self.assertEqual(len(found), 2)
 
     def test_results_for_one_word_of_the_query_are_dropped(self):
         junk = "\n\n".join(f"## [Seal, the animal {n}](https://example.com/{n})\n\nLives in the sea." for n in (1, 2, 3))
