@@ -14,7 +14,8 @@
 // This file is the pure part: tidy a report, spot what changed, and write the messages. Every
 // message says whether it is pretend money or REAL MONEY, and anything unclear is shown as real.
 
-import { clock, closeHours, coin, day, hour, idNumber, nextClose, nextStep, pct, signalLines, soonLines } from "./render.js";
+import { clock, closeHours, coin, day, hour, idNumber, nextClose, nextStep, pct, price, signalLines, soonLines } from "./render.js";
+import { SLOW, potShare, potWorth } from "./slow.js";
 import { PARAMS } from "./strategy.js";
 import { ago } from "./twin.js";
 import { VERSION, clip, escapeHtml } from "./util.js";
@@ -790,8 +791,44 @@ function reviewText(report, now) {
   return ["🔔 <b>Indodax self-study</b>", learnVerdict(report.learn), `<code>/learn</code> shows the study (${ago(now - report.learn.at)}).`].join("\n");
 }
 
+// ---------------------------------------------------------------- the slower rule
+
+function potLine(name, pot, now) {
+  const worth = potWorth(pot, now);
+  const part = Math.round(potShare(pot, now) * 100);
+  const buys = pot.trades.filter((trade) => trade.side === "buy").length;
+  const sales = pot.trades.length - buys;
+  const words = [
+    part === 0 ? "all in rupiah" : part === 100 ? "all in Bitcoin" : `${part}% in Bitcoin`,
+    buys ? `${buys} ${buys === 1 ? "buy" : "buys"}, ${sales} ${sales === 1 ? "sale" : "sales"}` : "no trade yet",
+    ...(pot.dip <= -0.001 ? [`deepest dip ${pct(pot.dip * 100)}`] : []),
+  ];
+  return `• ${name}: <b>${rp(worth)}</b> (${pct((worth / SLOW.start - 1) * 100)}) · ${words.join(" · ")}`;
+}
+
+// The slower daily rule next to the rules that trade, both on pretend money (slow.js). Only the
+// report pages have it (view.slow, index.js); no Telegram message does.
+function slowLines(record) {
+  const { rule } = record;
+  const lines = [
+    `<b>Slower rule on practice money</b> (since ${day(record.startedAt)})`,
+    `Two pretend pots of ${rp(SLOW.start)} each, side by side. Nothing here is bought at Indodax, but its costs are taken off as if it were.`,
+    potLine("Slower rule", record.slow, record.price),
+    potLine("The rules that trade now", record.live, record.price),
+    `• Bitcoin itself: ${pct((record.price / record.startPrice - 1) * 100)} (price of ${clock(record.at)})`,
+  ];
+  if (!rule) return [...lines, "The slower rule has not read its daily prices yet. It tries again every 5 minutes."];
+  const gap = Math.round(Math.abs(rule.close / rule.average - 1) * 100);
+  const wants = rule.wanted > 0 ? `hold Bitcoin with about ${Math.round(rule.wanted * 100)}% of the pot</b>, the rest in rupiah. The more the price swings, the smaller that part` : "stay in rupiah</b>";
+  return [
+    ...lines,
+    `The slower rule says: <b>${wants}. On ${clock(record.judged)} Bitcoin was at ${price(rule.close)}, ${gap ? `${gap}%` : "less than 1%"} ${rule.close > rule.average ? "above" : "under"} its average of the last ${SLOW.average} days (${price(rule.average)}).`,
+    "→ It looks once a day, just after 07:00 WIB, and skips small changes to save costs. A few weeks prove nothing: compare the two after some months.",
+  ];
+}
+
 const TOPICS = {
-  all: ["cash", "holding", "plan", "learnShort", "market", "need", "history", "result", "warnings", "sender"],
+  all: ["cash", "holding", "plan", "learnShort", "slow", "market", "need", "history", "result", "warnings", "sender"],
   status: ["cash", "holding", "result", "next", "warnings", "sender", "more"],
   learn: ["learn", "warnings", "sender"],
   holding: ["cash", "holding", "result", "warnings", "sender"],
@@ -815,6 +852,7 @@ export function fullReport(view, extra = null, topic = "all") {
     plan: planLines(report),
     learn: report.learn ? learnLines(report, view.now) : ["<b>Self-study</b>", "No study has arrived yet. The sender on your PC starts one by itself; the first takes a few minutes."],
     learnShort: learnLines(report, view.now, true),
+    slow: view.slow ? slowLines(view.slow) : [],
     holding: ["<b>Holding now</b>", ...(report.positions.length ? report.positions.map((position) => holdingLine(position, report)) : [real ? "No coin. All the money is in rupiah." : "No coin."])],
     market: report.market.length ? ["<b>Market</b>", ...marketLines(report, extra && extra.rows)] : [],
     need: ["<b>What I need before I buy or sell</b>", ...needLines(view, extra)],

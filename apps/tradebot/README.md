@@ -156,6 +156,45 @@ well when the market falls and miss most of the gain when it rises. **They are n
 make money**, and a handful of trades per test is too few to prove anything either way. Past
 prices do not predict future ones. `/backtest` in the bot reruns this on fresh prices any time.
 
+## The slower rule next to it (practice money only)
+
+Since 22 December 2026, on the owner's word, a second rule runs next to the rules above, on
+pretend money only (`src/slow.js`). It looks at Bitcoin once a day, after the daily close at
+07:00 WIB:
+
+- **In or out**: above the average of the last 100 daily closes it holds Bitcoin, under it only rupiah.
+- **How much**: 30% divided by how far the price swings in a year (measured over the last 30 days),
+  at most the whole pot. A price that swings 60% a year fills half the pot.
+- **Small changes are skipped**: less than a fifth of the pot is not worth its costs. Going out is
+  always done.
+
+Two pots of Rp1.000.000 start at the same moment and pay the same costs (0.3111% on a buy and
+0.5211% on a sale: Indodax's fee and tax, and a price 0.1% worse). One follows this rule. The other
+follows the rules that trade, the way the sender does: it buys and sells with the practice account's
+Bitcoin and has the sender's own 8% stop. The phone page, its copy and `/v1/indodax/view` show both.
+Their record is separate (storage key `slow`) and the practice account is only read, so they never
+become a signal for the sender, an order or a Telegram message.
+
+The same comparison on past prices up to 22 December 2026 (signals from Binance's candles, bought
+and sold at Indodax's rupiah prices, the whole pot in each trade, the same costs), as the yearly
+result and the worst drop from a peak:
+
+| Since | Slower rule | The rules that trade | Just holding |
+|---|---|---|---|
+| July 2018 | +34.0%, -21.0% | +43.0%, -38.7% | +30.1%, -73.8% |
+| January 2023 | +28.8%, -19.8% | +28.3%, -24.8% | +34.2%, -61.2% |
+| January 2025 | +1.1%, -18.4% | -1.4%, -23.1% | -26.6%, -61.2% |
+
+Both rules were chosen with these prices in view, so this is a result on past prices, not a promise.
+The pots measure it on days nobody has seen yet, and that takes months, not weeks.
+
+**Known signals do not win almost every trade.** The same day 30 of them (moving averages, MACD,
+RSI, Bollinger, Supertrend, Ichimoku, Turtle and others, textbook settings) were run on daily and
+4-hour candles through the same prices and costs. Of the 60, 30 ended above zero since July 2018 and
+18 beat just holding. The five best of 2018 to 2022 made 57% a year in those years and 29% a year
+after them. A rule that does win almost every trade is easy to make: buying more on the way down and
+selling all of it at +1.5% won 585 of 586 rounds, made 4.4% a year and was down 69% on the way.
+
 ## The heads-up: before a buy or a sale
 
 The rules judge a coin once per candle, on the candle's closing price. So while a candle is still
@@ -454,7 +493,7 @@ appears, every trade message says "practice", and no secret is printed.
 
 | Address | What it answers |
 |---|---|
-| `GET /v1/status` | alive, which build, whether a bot is connected and the agent is running. Its `indodax` block shows the sender's state as yes/no and counts only (mode, paused, keys set, key checked, safety stop, open copies, real copies): no amounts, coins or results |
+| `GET /v1/status` | alive, which build, whether a bot is connected and the agent is running. Its `indodax` block shows the sender's state as yes/no and counts only (mode, paused, keys set, key checked, safety stop, open copies, real copies): no amounts, coins or results. Its `slow` block says whether the slower rule runs on practice money: since when, the last daily close it read, holding or not, how many trades |
 | `GET /v1/probe` | whether the Worker can read live prices from each source |
 | `POST /v1/setup` | owner only (setup code): connect a bot token, set the webhook, make a pairing link |
 | `POST /v1/telegram` | Telegram's webhook, checked with the secret Telegram sends back |
@@ -484,6 +523,7 @@ prices.
 | File | What it holds |
 |---|---|
 | `src/strategy.js` | the rules |
+| `src/slow.js` | the slower daily rule on practice money: the rule, its two pots and their costs |
 | `src/paper.js` | the practice account (fees, slippage) |
 | `src/backtest.js` | the rules replayed on past candles |
 | `src/market.js` | live candles from Gate, Kraken, MEXC, OKX, Binance |
