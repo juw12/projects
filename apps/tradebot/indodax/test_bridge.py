@@ -1542,6 +1542,7 @@ class Real(Case):
         self.api.hold()
         self.bridge.cycle()
         self.assertIn(BTC, self.bridge.state["positions"])
+        self.assertNotIn("unsure", self.bridge.state["positions"][BTC])  # a plain no leaves nothing to settle
         self.assertIn("refused the sale of BTC", self.bridge.state["tripped"])
         self.exchange.on_trade = self.exchange.fill
         self.bridge.cycle()  # selling goes on under the safety stop
@@ -1744,6 +1745,96 @@ class Real(Case):
                 closed = self.bridge.state["closed"][-1]
                 self.assertAlmostEqual(closed["received"], self.exchange.free["idr"] - idr_before)  # the balance, as before
                 self.assertEqual(len(self.exchange.orders), 1)
+
+    # ---- a cycle that is cut off around a sale (0.20.3)
+
+    def cut_off(self, order):
+        """The sale reaches Indodax and is done. Then the cycle's time is up, before it is written down."""
+        self.exchange.fill(order)
+        raise bridge.CycleDeadline()
+
+    def new_process(self):
+        """The next cycle starts from the file alone, as after a deadline, a crash or a power cut."""
+        return self.make(real=True, exchange=self.exchange, api=self.api, checked=False)
+
+    def test_a_sale_is_written_down_before_it_is_sent(self):
+        self.bought()
+        coin_before = self.exchange.free["btc"]
+        idr_before = self.exchange.free["idr"]
+        seen = {}
+
+        def fill(order):
+            seen.update(self.stored()["positions"][BTC]["unsure"])
+            return self.exchange.fill(order)
+
+        self.exchange.on_trade = fill
+        self.api.hold()
+        self.bridge.cycle()
+        self.assertEqual(seen["name"], SELL_NAME)
+        self.assertEqual((seen["coin"], seen["idr"]), (coin_before, idr_before))
+        self.assertAlmostEqual(seen["quantity"], coin_before, places=8)
+        self.assertEqual(self.stored()["positions"], {})
+        self.assertEqual(self.bridge.state["tripped"], "")
+
+    def test_a_cycle_cut_off_right_after_a_sale_never_sells_his_own_bitcoin(self):
+        busy = bridge.ExchangeError("Too many requests.", code="-1003")
+        for index, next_answer in enumerate(("filled", "busy")):
+            with self.subTest(next_answer=next_answer):
+                self.state_path = Path(self.folder.name) / f"cut_off_{index}.json"
+                self.bought()
+                self.exchange.free["btc"] += 1.0  # his own bitcoin in the same account
+                idr_before = self.exchange.free["idr"]
+                self.exchange.on_trade = self.cut_off
+                self.api.hold()
+                with self.assertRaises(bridge.CycleDeadline):
+                    self.bridge.cycle()
+                gained = self.exchange.free["idr"] - idr_before
+
+                # What Indodax would answer to one more sale must not matter: none is sent.
+                self.exchange.on_trade = self.exchange.fill if next_answer == "filled" else mock.Mock(side_effect=busy)
+                self.new_process().cycle()
+                self.bridge.cycle()
+                self.assertEqual([order["name"] for order in self.exchange.orders], [SELL_NAME])
+                self.assertAlmostEqual(self.exchange.free["btc"], 1.0, places=7)
+                self.assertEqual(self.bridge.state["positions"], {})
+                self.assertEqual(len(self.bridge.state["closed"]), 1)
+                closed = self.bridge.state["closed"][-1]
+                self.assertAlmostEqual(closed["received"], gained)
+                self.assertNotIn("estimated", closed)
+
+    def test_a_cycle_cut_off_right_before_a_sale_sells_it_next_time_under_the_same_name(self):
+        self.bought()
+
+        def cut_off_before(order):
+            raise bridge.CycleDeadline()
+
+        self.exchange.on_trade = cut_off_before
+        self.api.hold()
+        with self.assertRaises(bridge.CycleDeadline):
+            self.bridge.cycle()
+        self.exchange.on_trade = self.exchange.fill
+        self.new_process().cycle()
+        self.assertEqual([order["name"] for order in self.exchange.orders], [SELL_NAME, SELL_NAME])
+        self.assertEqual(self.bridge.state["positions"], {})
+        self.assertAlmostEqual(self.exchange.free["btc"], 0.0, places=7)
+
+    def test_a_sale_refused_for_being_busy_or_for_the_clock_keeps_its_name(self):
+        """That answer says nothing about the order itself, so its name still guards against a second sale."""
+        for index, code in enumerate(("-1003", "-1021")):
+            with self.subTest(code=code):
+                self.state_path = Path(self.folder.name) / f"not_looked_at_{index}.json"
+                self.bought()
+                self.exchange.on_trade = mock.Mock(side_effect=bridge.ExchangeError("not now", code=code))
+                self.api.hold()
+                self.bridge.cycle()
+                position = self.stored()["positions"][BTC]
+                self.assertNotIn("unsure", position)
+                self.assertFalse(position.get("sells"))
+                self.assertIn("refused the sale of BTC", self.bridge.state["tripped"])
+                self.exchange.on_trade = self.exchange.fill
+                self.bridge.cycle()
+                self.assertEqual([order["name"] for order in self.exchange.orders], [SELL_NAME, SELL_NAME])
+                self.assertEqual(self.bridge.state["positions"], {})
 
     def test_own_stop_sells_a_real_copy(self):
         self.bought()

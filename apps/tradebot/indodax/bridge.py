@@ -101,6 +101,7 @@ LEARN_EVERY_SECONDS = 4 * 3600  # the study (learn.py) runs again when its last 
 LEARN_RETRY_SECONDS = 30 * 60  # and is not started more often than this
 SMALLEST_STEP = "0.00000001"
 ORDER_STATES = ("open", "filled", "cancelled")  # what Indodax can say became of an order
+NOT_LOOKED_AT = ("-1003", "-1021")  # too busy, or a clock that was off: refused before the order itself was looked at
 ORDER_STATES_V2 = {  # Trade API 2.0's words for the same three
     "NEW": "open",
     "PARTIALLY_FILLED": "open",
@@ -1347,6 +1348,11 @@ class Bridge:
         result = signed_rp(entry["received"] - entry["spent"])
         return f"PRACTICE: sold {name} for {rp(received)} of pretend money ({result}) because {reason}."
 
+    def unmark(self, position: dict) -> None:
+        """Indodax did not take this sale, so there is nothing to settle about it."""
+        position.pop("unsure", None)
+        self.save()
+
     def settle(self, symbol: str, pair, ticker) -> str:
         """An earlier sale had no clear answer. Indodax's record of that order decides when it is
         clear; otherwise the balance does. "" means the coin is still there and can be sold now."""
@@ -1420,12 +1426,20 @@ class Bridge:
 
         attempt = int(position.get("sells") or 0)
         order_ref = order_name(coin, position["openedAt"], f"s{attempt}")
+        # Written down before the order goes, as at a buy. A cycle that is cut off right after a sale
+        # leaves this mark, and the next one asks Indodax about that order before it sells anything.
+        position["unsure"] = {"coin": free, "idr": before.get("idr", 0.0), "quantity": float(quantity), "at": self.now_ms(), "name": order_ref}
+        self.save()
         answer = None
         known = None
         try:
             answer = self.send_order("sell", symbol, quantity=quantity, client_order_id=order_ref)
+        except Refused:
+            self.unmark(position)
+            raise
         except ExchangeError as error:
             if error.unsent:
+                self.unmark(position)
                 raise Refused(f"The sale of {name} never left this PC ({error}), so nothing was sold. Trying again next minute.") from None
             if not error.unsure:
                 if name_taken(error):
@@ -1440,17 +1454,18 @@ class Bridge:
                     if status == "cancelled" and untouched(known, coin):
                         # Only an order that sold nothing at all is ever sent again under a new name.
                         position["sells"] = attempt + 1
-                        self.save()
+                        self.unmark(position)
                         raise Refused(f"Indodax cancelled the earlier sale of {name} before any of it was sold. Trying again next minute under a new name.") from None
                     if status != "open":
                         estimate = float(quantity) * ticker["bid"] * (1 - pair["fee_percent"] / 100)
                         self.close_copy(symbol, estimate, estimated=True)
                         self.trip(f"The sale of {name} had already reached Indodax. Its result is an estimate: check it at Indodax.")
                         return f"REAL MONEY: {name} was sold already, for about {rp(estimate)}."
-                    # Still open at Indodax: it is marked below and looked at again next minute.
+                    # Still open at Indodax: the mark stays and it is looked at again next minute.
                 else:
-                    position["sells"] = attempt + 1  # a refused order's name is not used again
-                    self.save()
+                    if error.code not in NOT_LOOKED_AT:
+                        position["sells"] = attempt + 1  # a refused order's name is not used again
+                    self.unmark(position)
                     self.trip(f"Indodax refused the sale of {name} ({error}).")
                     raise Refused(f"Indodax refused the sale ({error}). Trying again next minute.") from None
 
@@ -1473,10 +1488,8 @@ class Bridge:
                 entry = self.close_copy(symbol, exact)
                 return f"REAL MONEY: sold {name} for {rp(exact)} ({signed_rp(entry['received'] - entry['spent'])}) because {reason}. The answer was lost, but Indodax's record of the order confirms it."
 
-        # No clear answer, or no rupiah seen yet. The same order name is kept, so Indodax itself
+        # No clear answer, or no rupiah seen yet. The mark and the order name stay, so Indodax itself
         # refuses a second sale, and Indodax's record or the balance settles it next minute.
-        position["unsure"] = {"coin": free, "idr": before.get("idr", 0.0), "quantity": float(quantity), "at": self.now_ms(), "name": order_ref}
-        self.save()
         self.trip(f"The sale of {name} could not be confirmed. It is checked against Indodax's record and your balance next minute.")
         raise Refused(f"The sale of {name} could not be confirmed yet. Nothing is sold twice.")
 

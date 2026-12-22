@@ -379,6 +379,12 @@ stop, and posts the copies back (`POST /v1/indodax/report`) for `/indodax` in Te
 - **Paused with nothing held is quiet (0.20.2).** While buying is paused and no copy is open, the
   rounds send nothing in real mode: no daily report, no sign, no "I cannot read prices". Commands
   still answer, and `/indodax resume` brings the messages back.
+- **A sale is written down before it is sent (0.20.3).** A buy always was. A cycle cut off by its
+  deadline, a crash or a power cut right after a sale had left the PC knew nothing of that sale. If
+  Indodax then turned the next try away for being busy or for the clock, the sale got a new name and
+  could be made a second time, from the owner's own coins on the same account. Now the next cycle
+  first asks Indodax what became of the order, and such an answer no longer gives a new name. Found
+  in a rehearsal against a pretend Indodax with random faults (24,000 cycles), before it happened.
 - **Pause buying from that copy (0.19.2).** With `--phone-buttons` the PC adds two buttons to the
   copy: **Pause buying** and **Allow buying again** (asked twice). The copy cannot reach the PC, so
   the page around it (Cairn's Dashboards page) sends the button's name through the private relay
