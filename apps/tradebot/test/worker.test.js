@@ -134,7 +134,7 @@ test("before setup the worker is alive, unconfigured and trades practice money o
   assert.equal(status.status, 200);
   assert.deepEqual(
     { ...status.body, version: "x" },
-    { ok: true, service: "trade-bot", version: "x", build: "test", money: "practice", configured: false, bot: null, paired: false, running: false, lastRound: null, rupiah: null, twin: { configured: false, bot: null, lastReportAt: null }, mt5: { configured: false, lastReportAt: null, demo: null }, indodax: { configured: false, lastReportAt: null, mode: null, paused: false, keys: null, checked: null, tripped: null, openCopies: null, realOpen: null } },
+    { ok: true, service: "trade-bot", version: "x", build: "test", money: "practice", configured: false, bot: null, paired: false, running: false, lastRound: null, rupiah: null, twin: { configured: false, bot: null, lastReportAt: null }, mt5: { configured: false, lastReportAt: null, demo: null }, indodax: { configured: false, lastReportAt: null, mode: null, paused: false, keys: null, checked: null, tripped: null, openCopies: null, realOpen: null }, slow: null },
   );
   assert.equal((await call("GET", "/nope")).status, 404);
   assert.equal((await call("POST", "/v1/telegram", { headers: { "X-Telegram-Bot-Api-Secret-Token": "guess" }, body: { update_id: 1 } })).status, 403);
@@ -1605,4 +1605,99 @@ test("indodax in real money: the heads-up reaches Telegram before a buy, on requ
   assert.equal(Object.keys((await storage().get("indodax")).stopTold).length, 1);
   assert.equal(await told(held(paid)), "", "well clear again");
   assert.deepEqual((await storage().get("indodax")).stopTold, {});
+});
+
+// ---------------------------------------------------------------- the slower rule on practice money
+
+const RUPIAH = ["https://api.coingecko.com/", () => reply({ tether: { idr: 16000 } })];
+const dailyCalls = (fetch) => fetch.calls.filter((entry) => entry.url.startsWith("https://data-api.binance.vision/") && entry.url.includes("interval=1d")).length;
+
+test("slower rule: it runs once a day next to the rules that trade, and is never a signal or a message", async () => {
+  const { call, pair, round, say, now, sent, storage, fetch } = await harness({ routes: [RUPIAH] });
+  const { bridgeKey } = (await call("POST", "/v1/indodax/setup", INDODAX_SETUP)).body;
+  const signals = async () => (await call("GET", "/v1/indodax/signals", { headers: { "X-Indodax-Key": bridgeKey } })).body;
+  await pair();
+  assert.equal((await call("GET", "/v1/status")).body.slow, null, "nothing before the first round");
+  assert.match(await round(), /Bought BTC/);
+
+  // The first round starts both pots and judges the last finished day.
+  const first = await storage().get("slow");
+  assert.equal(first.startedAt, now());
+  assert.equal(first.judged, Date.UTC(2026, 0, 15));
+  assert.equal(first.rule.wanted, 1, "a calm climb");
+  assert.deepEqual([first.slow.trades.length, first.live.trades.length], [1, 1], "both pots bought");
+  assert.equal(first.price, (await storage().get("state")).marks.BTCUSDT.price * 16000, "in rupiah");
+  assert.deepEqual((await call("GET", "/v1/status")).body.slow, { startedAt: now(), judgedAt: Date.UTC(2026, 0, 15), holding: true, trades: 1 });
+
+  // Every round follows the price; the daily prices are asked for once a day.
+  assert.equal(dailyCalls(fetch), 1);
+  now.advance(TICK_MS);
+  await round();
+  assert.equal((await storage().get("slow")).at, now());
+  assert.equal(dailyCalls(fetch), 1);
+  now.advance(24 * 60 * 60 * 1000);
+  await round();
+  assert.equal((await storage().get("slow")).judged, Date.UTC(2026, 0, 16));
+  assert.equal(dailyCalls(fetch), 2);
+
+  // The sender is told what the practice account holds and nothing else, also when the pots differ.
+  assert.deepEqual((await signals()).wanted.map((item) => item.symbol), ["BTCUSDT"]);
+  await say("/sell BTC");
+  now.advance(TICK_MS);
+  await round();
+  const apart = await storage().get("slow");
+  assert.ok(apart.slow.btc > 0, "the slower rule still holds its pretend Bitcoin");
+  assert.equal(apart.live.btc, 0, "the pot with the rules that trade sold with them");
+  const told = await signals();
+  assert.deepEqual(told.wanted, [], "and the sender is not told to hold any");
+  assert.deepEqual(Object.keys(told).sort(), ["at", "fresh", "lastRoundAt", "ok", "paused", "wanted"]);
+  assert.equal(/slower rule/i.test(JSON.stringify(sent)), false, "no message is about it");
+});
+
+test("slower rule: without a rupiah rate it waits, and daily prices that cannot be read stop nothing", async () => {
+  const without = await harness();
+  await without.pair();
+  await without.round();
+  assert.equal(await without.storage().get("slow"), undefined, "no rate, no guessed rupiah");
+
+  let broken = true;
+  let clock = null;
+  const daily = [
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d",
+    () => (broken ? reply({ msg: "busy" }, { status: 503 }) : reply(binanceRows(makeCandles({ now: clock(), timeframeMs: TIMEFRAMES["1d"].ms, count: 110, trend: "down" })))),
+  ];
+  const { call, pair, round, now, storage } = await harness({ routes: [RUPIAH, daily] });
+  clock = now;
+  await pair();
+  assert.match(await round(), /Bought BTC/, "the round itself is not touched");
+  const waiting = await storage().get("slow");
+  assert.deepEqual([waiting.judged, waiting.rule, waiting.slow.trades.length], [0, null, 0]);
+  assert.equal(waiting.live.trades.length, 1, "the other pot does not wait for it");
+  const status = (await call("GET", "/v1/status")).body;
+  assert.equal(status.running, true, "the next round is set");
+  assert.deepEqual(status.slow, { startedAt: now(), judgedAt: null, holding: false, trades: 0 });
+
+  broken = false;
+  now.advance(TICK_MS);
+  await round();
+  const read = await storage().get("slow");
+  assert.equal(read.judged, Date.UTC(2026, 0, 15), "the next round asked again");
+  assert.deepEqual([read.rule.wanted, read.slow.trades.length], [0, 0], "a falling price: it stays in rupiah");
+});
+
+test("slower rule: the phone page, its copy and the desktop app show the two pots; Telegram does not", async () => {
+  const { call, page, pair, round, say } = await harness({ routes: [RUPIAH] });
+  await pair();
+  await round();
+  const { bridgeKey } = (await call("POST", "/v1/indodax/setup", INDODAX_SETUP)).body;
+  const key = { "X-Indodax-Key": bridgeKey };
+  const real = indodaxReport({ mode: "real", keys: true, checked: true, orderIdr: 30000, maxOpen: 1, cash: 51000, market: [{ coin: "btc", bid: 830000000, ask: 831000000 }] });
+  assert.equal((await call("POST", "/v1/indodax/report", { headers: key, body: real })).status, 200);
+
+  const link = (await say("/phone")).match(/\/v1\/indodax\/phone\?k=[A-Za-z0-9_-]+/)[0];
+  const card = /Slower rule on practice money[\s\S]*Two pretend pots of Rp1\.000\.000[\s\S]*Slower rule: [\s\S]*all in Bitcoin · 1 buy, 0 sales[\s\S]*The rules that trade now: /;
+  assert.match((await page(link)).text, card);
+  assert.match((await call("GET", "/v1/indodax/phone-copy", { headers: key })).body.page, card);
+  assert.match((await call("GET", "/v1/indodax/view", { headers: key })).body.text, card);
+  for (const question of ["/report", "/status", "/plan", "/learn"]) assert.equal(/slower rule|pretend/i.test(await say(question)), false, question);
 });

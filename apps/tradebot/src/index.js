@@ -40,6 +40,9 @@
 // While the sender is in real mode the owner hears about the real account only: the practice
 // account still runs (its signals are what the sender copies), but its messages stay off.
 //
+// Next to them a slower daily rule runs on pretend money (slow.js), to compare it with the rules
+// that trade. It has a record of its own, sends nothing, and only the report pages show it.
+//
 // One Durable Object, the Trader, holds the bot's settings and the practice account. Its alarm
 // rings every 5 minutes: that is the agent's round. Everything it does happens one thing at a
 // time, so a command and a round can never trade over each other.
@@ -73,9 +76,10 @@ import {
   viewData as indodaxViewData,
   withDaily as withIndodaxDaily,
 } from "./indodax.js";
-import { SOURCE_NAMES, createMarket } from "./market.js";
+import { SOURCE_NAMES, TIMEFRAMES, closedCandles, createMarket } from "./market.js";
 import { changes as mt5Changes, cleanReport, wantedOf } from "./mt5.js";
 import * as render from "./render.js";
+import { SLOW, follow, judgeDay, lastClose, startSlow } from "./slow.js";
 import { createTelegram } from "./telegram.js";
 import { TWIN_COMMANDS, answer as twinAnswer, changes as twinChanges, cleanSnapshot, retired as twinRetired } from "./twin.js";
 import { VERSION, clip, errorText, json, randomHex, safeEqual, sha256Hex } from "./util.js";
@@ -304,6 +308,7 @@ export function createWorker(overrides) {
           await this.storage.setAlarm(deps.now() + TICK_MS);
         }
         await this.indodaxSilence(config); // after the alarm is set, so a failure here cannot stop the rounds
+        await this.slowRound();
       });
     }
 
@@ -367,6 +372,32 @@ export function createWorker(overrides) {
       }
     }
 
+    // The slower daily rule on practice money (slow.js), once per round and after it. It reads the
+    // practice account and writes only its own record. The daily prices are asked for once a day; when
+    // they cannot be read, the next round asks again.
+    async slowRound() {
+      try {
+        const state = await this.state();
+        const now = deps.now();
+        const mark = state.marks[SLOW.symbol];
+        const rate = rateOfState(state);
+        if (!rate || !mark || !mark.price || now - mark.at >= TICK_MS) return; // no rupiah price from this round
+        const price = mark.price * rate;
+        const record = (await this.storage.get("slow")) || startSlow(price, now);
+        follow(record, state.portfolio.positions[SLOW.symbol] || null, price, now);
+        await this.storage.put("slow", record);
+        const close = lastClose(now);
+        if (record.judged === close) return;
+        const { candles } = await market.candles(SLOW.symbol, "1d", SLOW.average + 10);
+        const days = closedCandles(candles, "1d", now);
+        if (!days.length || days[days.length - 1].t + TIMEFRAMES["1d"].ms !== close) throw new Error("the last finished day is not there yet");
+        judgeDay(record, days.map((day) => day.c), now);
+        await this.storage.put("slow", record);
+      } catch (error) {
+        console.log("slower rule not run: " + clip(errorText(error), 300));
+      }
+    }
+
     // ---------------------------------------------------------------- status and health
 
     async status() {
@@ -381,6 +412,7 @@ export function createWorker(overrides) {
       const mt5 = (await this.storage.get("mt5")) || {};
       const indodax = (await this.storage.get("indodax")) || {};
       const copies = indodax.report || null;
+      const slow = (await this.storage.get("slow")) || null;
       return json({
         configured: !!config.token,
         bot: config.bot ? config.bot.username : null,
@@ -402,6 +434,8 @@ export function createWorker(overrides) {
           openCopies: copies ? copies.positions.length : null,
           realOpen: copies ? copies.positions.filter((position) => position.real).length : null,
         },
+        // The slower rule on pretend money (slow.js): is it running, and did it read today's prices.
+        slow: slow ? { startedAt: slow.startedAt, judgedAt: slow.judged || null, holding: slow.slow.btc > 0, trades: slow.slow.trades.length } : null,
       });
     }
 
@@ -900,12 +934,12 @@ export function createWorker(overrides) {
     }
 
     // The full report with what the strategy sees, kept for half a minute so a page that reloads
-    // does not read the price sources every time.
+    // does not read the price sources every time. Only these pages show the slower rule's pots.
     async indodaxSeen() {
       const now = deps.now();
       if (this.reportSeen && now - this.reportSeen.at < 30000 && now >= this.reportSeen.at) return this.reportSeen;
       const state = await this.state();
-      const view = await this.indodaxLook(state);
+      const view = { ...(await this.indodaxLook(state)), slow: (await this.storage.get("slow")) || null };
       const extra = view.report ? await this.indodaxExtra(state, view) : null;
       this.reportSeen = { at: now, view, extra };
       return this.reportSeen;
