@@ -1,0 +1,140 @@
+"""Glow Free keeps answering in GlowRoom and GlowLead when its main service fails.
+
+Runs the real crew engine in Node with a fake network and fast timers: no AI service is called.
+"""
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+ENGINE = Path(__file__).resolve().parents[1] / "web" / "room" / "crew-engine.js"
+
+HARNESS = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+const MAIN = "text.pollinations.ai";
+const calls = [];
+const waits = [];
+let clock = 1_800_000_000_000;
+
+class FakeDate extends Date {
+  static now() { return clock; }
+}
+// Waits of a second or more are skipped, but the fake clock moves. Request timers are never fired.
+function fastTimeout(fn, ms = 0, ...args) {
+  if (ms === 75000 || ms === 45000) return 0;
+  if (ms >= 1000) waits.push(ms);
+  clock += ms;
+  return setTimeout(fn, 0, ...args);
+}
+const store = { getItem: () => null, setItem() {}, removeItem() {} };
+const element = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, append() {}, appendChild() {}, querySelector: () => element() });
+const json = (status, value, headers = {}) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json", ...headers } });
+const answer = (text) => json(200, { choices: [{ message: { content: text } }] });
+
+async function fakeFetch(url, options) {
+  const body = JSON.parse(options.body);
+  const host = new URL(url).host;
+  const who = host === MAIN ? "main" : body.model;
+  calls.push({ who, host, keys: Object.keys(body).sort() });
+  const asked = calls.filter((call) => call.who === who).length;
+  const rule = input.rules[who] ?? input.rules.others;
+  const step = Array.isArray(rule) ? rule[Math.min(asked, rule.length) - 1] : rule;
+  if (step === "drop") throw new TypeError("Failed to fetch");
+  if (step === "empty") return answer("");
+  if (step === "limit") return json(429, { error: { message: "Rate limit exceeded" } });
+  if (step === "limit main") return json(402, { error: { message: "Free limit reached. Retry after 20 s" } });
+  if (typeof step === "number") return json(step, { error: { message: 'Invalid model or alias: "x"' } });
+  return answer(step);
+}
+const window = { addEventListener() {}, GlowLocale: { modelAllowed: (value) => !(input.hidden || []).includes(value) } };
+const context = {
+  window, console, URL, Response, TextDecoder, AbortController, DOMException, EventTarget, Event, CustomEvent, Math, JSON,
+  Date: FakeDate, setTimeout: fastTimeout, clearTimeout, performance, fetch: fakeFetch,
+  localStorage: store, sessionStorage: store, navigator: { language: "en" },
+  location: { hostname: "127.0.0.1", origin: "http://127.0.0.1", href: "http://127.0.0.1/", search: "", hash: "" },
+  document: { addEventListener() {}, createElement: element, getElementById: () => null, querySelector: () => null, head: element(), body: element(), documentElement: element() },
+};
+window.window = window;
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(input.engine, "utf8"), context);
+(async () => {
+  const replies = [];
+  for (let i = 0; i < (input.asks || 1); i += 1) {
+    if (i) clock += input.gapMs || 0;
+    try {
+      replies.push(await context.window.CrewEngine.tools.chat({ system: "s", messages: [{ role: "user", content: "q" + i }] }));
+    } catch (error) {
+      replies.push("ERROR " + error.message);
+    }
+  }
+  process.stdout.write(JSON.stringify({ replies, calls, waits }));
+  process.exit(0);
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is not installed")
+class CrewFreeBackupTests(unittest.TestCase):
+    def ask(self, rules, **extra):
+        payload = json.dumps({"engine": str(ENGINE), "rules": rules, **extra})
+        done = subprocess.run(["node", "-e", HARNESS], input=payload, capture_output=True, text=True,
+                              encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        result["who"] = [call["who"] for call in result["calls"]]
+        return result
+
+    def test_main_service_is_still_asked_first(self):
+        result = self.ask({"main": "hello"})
+        self.assertEqual((result["replies"], result["who"]), (["hello"], ["main"]))
+        self.assertIn("reasoning_effort", result["calls"][0]["keys"])
+
+    def test_refused_question_goes_to_a_backup_and_stays_there(self):
+        result = self.ask({"main": 400, "others": "backup"}, asks=2)
+        self.assertEqual(result["replies"], ["backup", "backup"])
+        self.assertEqual(result["who"], ["main"] + ["Meta-Llama-3_3-70B-Instruct"] * 2)
+        self.assertEqual(result["calls"][1]["keys"], ["messages", "model", "stream", "temperature"])
+
+    def test_main_service_is_tried_again_after_its_rest(self):
+        result = self.ask({"main": [400, "back"], "others": "backup"}, asks=2, gapMs=31 * 60000)
+        self.assertEqual(result["replies"], ["backup", "back"])
+
+    def test_busy_backup_hands_over_without_waiting(self):
+        result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": "limit", "gpt-oss-120b": 404, "others": "third"})
+        self.assertEqual(result["replies"], ["third"])
+        self.assertEqual(result["who"][-1], "Qwen3.5-397B-A17B")
+        self.assertEqual(result["waits"], [])
+
+    def test_all_busy_waits_then_carries_on(self):
+        result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": ["limit", "later"], "others": "limit"})
+        self.assertEqual(result["replies"], ["later"])
+        self.assertEqual(result["waits"], [20000])
+
+    def test_always_busy_gives_up_with_a_clear_message(self):
+        result = self.ask({"main": 400, "others": "limit"})
+        self.assertIn("free AIs are all busy", result["replies"][0])
+        self.assertEqual(len(result["calls"]), 1 + 5 * 6)
+
+    def test_empty_backup_answer_moves_to_the_next(self):
+        result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": "empty", "others": "full"})
+        self.assertEqual(result["replies"], ["full"])
+
+    def test_free_limit_of_the_main_service_is_still_waited_out(self):
+        result = self.ask({"main": ["limit main", "mine"], "others": "backup"})
+        self.assertEqual((result["replies"], result["who"]), (["mine"], ["main", "main"]))
+
+    def test_offline_device_gets_its_error_soon(self):
+        result = self.ask({"main": "drop", "others": "drop"})
+        self.assertIn("Failed to fetch", result["replies"][0])
+        self.assertLess(sum(result["waits"]), 60000)
+
+    def test_region_rules_hide_a_backup(self):
+        result = self.ask({"main": 400, "others": "ok"}, hidden=["ovh::Meta-Llama-3_3-70B-Instruct"])
+        self.assertEqual(result["who"], ["main", "gpt-oss-120b"])
+
+
+if __name__ == "__main__":
+    unittest.main()

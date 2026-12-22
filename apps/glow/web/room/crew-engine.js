@@ -123,6 +123,24 @@
     if (headerSeconds) return headerSeconds;
     return /free limit|rate limit|too many/i.test(detail || '') || status === 429 ? 15 : 0;
   }
+  // Glow Free's backups, the same no-key services GlowChat uses. When the main service fails outright (in December
+  // 2026 it answered 400 to every new question), the crew asks these in turn. Every OVHcloud model has its own limit.
+  const OVH_FREE_CHAT = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
+  const GLOW_FREE_BACKUPS = [
+    { value: 'ovh::Meta-Llama-3_3-70B-Instruct', url: OVH_FREE_CHAT },
+    { value: 'ovh::gpt-oss-120b', url: OVH_FREE_CHAT },
+    { value: 'ovh::Qwen3.5-397B-A17B', url: OVH_FREE_CHAT },
+    { value: 'ovh::Mistral-Small-3.2-24B-Instruct-2506', url: OVH_FREE_CHAT },
+    { value: 'llm7::default', url: 'https://api.llm7.io/v1/chat/completions' }
+  ];
+  const MAIN_FREE_REST_MS = 30 * 60000; // how long the main service is left alone after it failed
+  const BACKUP_ROUNDS = 6;              // how often all backups are asked before a request gives up
+  let mainFreeRestsUntil = 0;
+  let backupTurn = 0;
+  function glowFreeBackups() {
+    const locale = window.GlowLocale;
+    return GLOW_FREE_BACKUPS.filter(item => !locale || !locale.modelAllowed || locale.modelAllowed(item.value));
+  }
   // Shared free endpoints sometimes accept a request and then never answer. A timer per request
   // (re-armed on every streamed chunk) aborts it so the crew can retry instead of freezing a mission.
   const REQUEST_TIMEOUT_MS = 75000;
@@ -536,7 +554,7 @@
         emitter.dispatchEvent(new CustomEvent('notice', { detail: glow.notice }));
       }
     }
-    const url = (s.provider === 'custom' && s.baseUrl) ? s.baseUrl : p.url;
+    let url = (s.provider === 'custom' && s.baseUrl) ? s.baseUrl : p.url;
     const model = s.provider === 'glow' ? p.model : (s.model || p.model);
     if (p.needsKey && !s.apiKey) {
       throw new Error(`Add your ${p.label} API key in AI settings (or switch back to Glow AI).`);
@@ -569,6 +587,39 @@
       }
     }
 
+    const backups = s.provider === 'glow' ? glowFreeBackups() : [];
+    let onBackup = false;
+    let backupsAsked = 0;
+    let silences = 0; // dropped or unanswered requests in a row: this device may be offline
+    const askBackup = () => {
+      const backup = backups[backupTurn % backups.length];
+      onBackup = true;
+      url = backup.url;
+      body.model = backup.value.split('::')[1];
+      delete body.reasoning_effort; // only the main service's model takes these
+      delete body.seed;
+    };
+    // After a failure: move on to a backup, or to the next one. false when there is nothing left to try.
+    const nextFreeAi = async (waitSeconds = 0) => {
+      if (!backups.length || silences > backups.length || (signal && signal.aborted)) return false;
+      if (!onBackup) {
+        mainFreeRestsUntil = Date.now() + MAIN_FREE_REST_MS;
+        slowNotice('The usual Glow Free AI is not answering, so the crew carries on with a free backup AI.');
+      } else {
+        backupTurn += 1;
+        backupsAsked += 1;
+        if (backupsAsked >= backups.length * BACKUP_ROUNDS) return false;
+        if (backupsAsked % backups.length === 0) {
+          const seconds = Math.min(Math.max(waitSeconds, 20), 60);
+          slowNotice(`The free AIs are all busy, so the crew waits ${seconds} s and carries on.`);
+          await sleepUnlessAborted(seconds * 1000, signal);
+        }
+      }
+      askBackup();
+      return true;
+    };
+    if (backups.length && Date.now() < mainFreeRestsUntil) askBackup();
+
     let res;
     let limitWaits = 0;
     let timer = null;
@@ -582,19 +633,30 @@
         timer.done();
         if (!timer.timedOut) {
           const dropped = err && err.name === 'TypeError' && !(signal && signal.aborted);
+          if (dropped && onBackup) silences += 1;
+          if (dropped && (onBackup || attempt >= 2) && await nextFreeAi()) {
+            attempt = -1;
+            continue;
+          }
           if (!dropped || attempt >= 2) throw err;
           // The connection dropped (e.g. reset by the network): wait a moment and send it again.
           slowNotice('The connection to the AI dropped, so the request is being sent again…');
           await sleepUnlessAborted(3000, signal);
           continue;
         }
-        if (attempt < 2) {
+        if (!onBackup && attempt < 2) {
           slowNotice('The AI is slow to answer, so the request is being sent again…');
+          continue;
+        }
+        if (onBackup) silences += 1;
+        if (await nextFreeAi()) {
+          attempt = -1;
           continue;
         }
         throw new Error(TIMEOUT_MESSAGE);
       }
       if (res.ok) break;
+      silences = 0;
       const retryAfter = Number(res.headers.get('retry-after')) || 0;
       let detail = '';
       try {
@@ -602,6 +664,14 @@
         detail = errJson.error?.message || errJson.message || JSON.stringify(errJson).slice(0, 200);
       } catch (err) {
         detail = res.statusText;
+      }
+      if (onBackup) {
+        // A busy or failing backup hands over to the next one at once; each has its own limit.
+        if (await nextFreeAi(retryAfter)) {
+          attempt = -1;
+          continue;
+        }
+        throw new Error(`The free AIs are all busy (last answer ${res.status}: ${detail}). Try again in a few minutes, or sign in for faster Glow AI models.`);
       }
       const limitSeconds = s.provider === 'glow' ? freeLimitSeconds(res.status, detail, retryAfter) : 0;
       if (limitSeconds && limitWaits < 6) {
@@ -619,6 +689,10 @@
       }
       if ((res.status === 429 || res.status >= 500) && attempt < 3) {
         await sleepUnlessAborted(Math.max(retryAfter * 1000, [2500, 6000, 12000][attempt]), signal);
+        continue;
+      }
+      if (await nextFreeAi()) {
+        attempt = -1;
         continue;
       }
       if (/turnstile/i.test(detail) && /^(localhost|127\.)/.test(location.hostname)) {
@@ -644,6 +718,7 @@
         : (json.choices?.[0]?.message?.content || '');
       if (!text.trim()) {
         if (emptyRetries > 0) {
+          if (onBackup) backupTurn += 1;
           await waitAfterEmpty(s, emptyRetries, signal);
           return chatOnce({ system, messages, onToken, signal, maxTokens, temperature, noStream: true, emptyRetries: emptyRetries - 1, glowFree: true });
         }
@@ -721,6 +796,7 @@
     if (!full.trim()) {
       if (emptyRetries > 0) {
         // Some free/shared endpoints occasionally return an empty (or stalled) stream; wait, then retry without streaming.
+        if (onBackup) backupTurn += 1;
         await waitAfterEmpty(s, emptyRetries, signal);
         return chatOnce({ system, messages, onToken, signal, maxTokens, temperature, noStream: true, emptyRetries: emptyRetries - 1, glowFree: true });
       }
