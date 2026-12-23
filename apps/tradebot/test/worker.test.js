@@ -134,7 +134,7 @@ test("before setup the worker is alive, unconfigured and trades practice money o
   assert.equal(status.status, 200);
   assert.deepEqual(
     { ...status.body, version: "x" },
-    { ok: true, service: "trade-bot", version: "x", build: "test", money: "practice", configured: false, bot: null, paired: false, running: false, lastRound: null, rupiah: null, twin: { configured: false, bot: null, lastReportAt: null }, mt5: { configured: false, lastReportAt: null, demo: null }, indodax: { configured: false, lastReportAt: null, mode: null, paused: false, keys: null, checked: null, tripped: null, openCopies: null, realOpen: null }, slow: null },
+    { ok: true, service: "trade-bot", version: "x", build: "test", money: "practice", configured: false, bot: null, paired: false, running: false, lastRound: null, rupiah: null, twin: { configured: false, bot: null, lastReportAt: null }, mt5: { configured: false, lastReportAt: null, demo: null }, indodax: { configured: false, lastReportAt: null, mode: null, paused: false, keys: null, checked: null, tripped: null, openCopies: null, realOpen: null }, slow: null, coins: null },
   );
   assert.equal((await call("GET", "/nope")).status, 404);
   assert.equal((await call("POST", "/v1/telegram", { headers: { "X-Telegram-Bot-Api-Secret-Token": "guess" }, body: { update_id: 1 } })).status, 403);
@@ -1771,4 +1771,102 @@ test("practice rules: the phone page, its copy and the desktop app show the thre
   assert.match((await call("GET", "/v1/indodax/phone-copy", { headers: key })).body.page, card);
   assert.match((await call("GET", "/v1/indodax/view", { headers: key })).body.text, card);
   for (const question of ["/report", "/status", "/plan", "/learn"]) assert.equal(/slower rule|three rules|pretend/i.test(await say(question)), false, question);
+});
+
+// Gate, which is asked how much is traded in every coin of the choice: { BTC: rupiah-free turnover ... }.
+// `down` lists the coins it cannot answer for just now, and a coin without a turnover is not listed there.
+const gate = (clock, traded, down = []) => [
+  "https://api.gateio.ws/api/v4/spot/candlesticks",
+  (url) => {
+    const query = new URL(url).searchParams;
+    const name = query.get("currency_pair").replace("_USDT", "");
+    if (down.includes(name)) return reply({ label: "TOO_BUSY", message: "busy" }, { status: 503 });
+    if (!traded[name]) return reply({ label: "INVALID_CURRENCY_PAIR", message: "Invalid currency pair" }, { status: 400 });
+    const candles = makeCandles({ now: clock(), timeframeMs: TIMEFRAMES[query.get("interval")].ms, count: Number(query.get("limit")), trend: "up" });
+    return reply(candles.map((candle) => [String(candle.t / 1000), "0", String(candle.c), String(candle.h), String(candle.l), String(candle.o), String(traded[name])]));
+  },
+];
+
+test("three coins: they run next to the other rules, and are never a signal or a message", async () => {
+  let clock = null;
+  const traded = { BTC: 900, ETH: 500, SOL: 300, XRP: 200, DOGE: 100 };
+  const { call, page, pair, round, say, now, sent, storage, fetch } = await harness({ routes: [RUPIAH, gate(() => clock(), traded)] });
+  clock = now;
+  const asked = () => fetch.calls.filter((entry) => entry.url.startsWith("https://api.gateio.ws/") && entry.url.includes("interval=1d")).length;
+  const { bridgeKey } = (await call("POST", "/v1/indodax/setup", INDODAX_SETUP)).body;
+  const key = { "X-Indodax-Key": bridgeKey };
+  await pair();
+  await round();
+  const first = await storage().get("coins");
+  assert.deepEqual([first.startedAt, first.judged, first.month, first.list], [now(), Date.UTC(2026, 0, 15), "2026-01", ["BTC", "ETH", "SOL"]]);
+  assert.equal(first.rate, 16000);
+  assert.equal(first.rule.up, true, "a calm climb");
+  const bought = Object.keys(first.held).length;
+  assert.deepEqual((await call("GET", "/v1/status")).body.coins, { startedAt: now(), judgedAt: Date.UTC(2026, 0, 15), holding: bought, trades: first.trades.length });
+
+  // The daily prices are read once a day, and the list is made once a month.
+  const after = asked();
+  now.advance(TICK_MS);
+  await round();
+  assert.equal(asked(), after, "nothing more is read that day");
+  now.advance(24 * 60 * 60 * 1000);
+  await round();
+  assert.equal((await storage().get("coins")).judged, Date.UTC(2026, 0, 16));
+  assert.ok(asked() - after <= 4, "the slower rule reads one, and this one the coins of its list only");
+  now.advance(16 * 24 * 60 * 60 * 1000);
+  traded.XRP = 5000;
+  await round();
+  assert.deepEqual([(await storage().get("coins")).month, (await storage().get("coins")).list], ["2026-02", ["XRP", "BTC", "ETH"]]);
+
+  // Only the report pages have it: the sender is told what the practice account holds, and Telegram nothing.
+  const wanted = (await call("GET", "/v1/indodax/signals", { headers: key })).body.wanted.map((item) => item.symbol);
+  assert.deepEqual(wanted.sort(), Object.keys((await storage().get("state")).portfolio.positions).sort(), "the coins are no signal");
+  assert.equal(wanted.includes("XRPUSDT"), false);
+  assert.equal(/three coins|busiest/i.test(JSON.stringify(sent)), false, "no message is about them");
+  const real = indodaxReport({ mode: "real", keys: true, checked: true, orderIdr: 30000, maxOpen: 1, cash: 51000, market: [{ coin: "btc", bid: 830000000, ask: 831000000 }] });
+  assert.equal((await call("POST", "/v1/indodax/report", { headers: key, body: real })).status, 200);
+  const link = (await say("/phone")).match(/\/v1\/indodax\/phone\?k=[A-Za-z0-9_-]+/)[0];
+  assert.match((await page(link)).text, /Four rules on practice money[\s\S]*The three busiest coins[\s\S]*follows [\s\S]*XRP, BTC, ETH/);
+  assert.equal(/three coins|busiest/i.test(await say("/report")), false);
+});
+
+test("three coins: what cannot be read stops nothing else, and the list of last month goes on", async () => {
+  let clock = null;
+  const traded = { BTC: 900, ETH: 500, SOL: 300 };
+  const down = ["ETH"];
+  const { call, pair, round, now, storage } = await harness({ routes: [RUPIAH, gate(() => clock(), traded, down)] });
+  clock = now;
+  await pair();
+  assert.match(await round(), /Bought BTC/, "the round itself is not touched");
+  assert.equal(await storage().get("coins"), undefined, "a list without one of the big coins would be wrong: no pot yet");
+  assert.equal((await storage().get("slow")).slow.trades.length, 1, "the other rules went on");
+  assert.equal((await call("GET", "/v1/status")).body.coins, null);
+
+  down.length = 0;
+  now.advance(TICK_MS);
+  await round();
+  const record = await storage().get("coins");
+  assert.deepEqual([record.startedAt, record.list], [now(), ["BTC", "ETH", "SOL"]], "the next round asked again");
+
+  // On the first day of the next month one coin cannot be read for the list, but the three can.
+  traded.XRP = 9000;
+  down.push("DOGE");
+  now.advance(17 * 24 * 60 * 60 * 1000);
+  await round();
+  const next = await storage().get("coins");
+  assert.deepEqual([next.month, next.list, next.judged], ["2026-01", ["BTC", "ETH", "SOL"], Date.UTC(2026, 1, 1)]);
+  down.length = 0;
+  now.advance(24 * 60 * 60 * 1000);
+  await round();
+  assert.deepEqual([(await storage().get("coins")).month, (await storage().get("coins")).list], ["2026-02", ["XRP", "BTC", "ETH"]]);
+
+  // What it holds is followed every round, also for a coin the agent itself does not watch.
+  const holding = await storage().get("coins");
+  holding.held = { XRP: { amount: 10, spent: 1000, price: 100, stop: 1e9, goal: 2e9, day: Date.UTC(2026, 1, 1), last: 100 } };
+  const trades = holding.trades.length;
+  await storage().put("coins", holding);
+  now.advance(TICK_MS);
+  await round();
+  const sold = await storage().get("coins");
+  assert.deepEqual([sold.trades.length, sold.trades[trades].coin, sold.trades[trades].why, Object.keys(sold.held)], [trades + 1, "XRP", "stop", []]);
 });

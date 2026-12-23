@@ -156,10 +156,10 @@ well when the market falls and miss most of the gain when it rises. **They are n
 make money**, and a handful of trades per test is too few to prove anything either way. Past
 prices do not predict future ones. `/backtest` in the bot reruns this on fresh prices any time.
 
-## Two other rules next to it (practice money only)
+## Three other rules next to it (practice money only)
 
-Since December 2026, on the owner's word, two other rules run next to the rules above, on pretend
-money only (`src/slow.js`).
+Since December 2026, on the owner's word, three other rules run next to the rules above, on pretend
+money only (`src/slow.js` and `src/coins.js`).
 
 **The slower rule** (since 22 December) looks at Bitcoin once a day, after the daily close at
 07:00 WIB:
@@ -177,12 +177,22 @@ money only (`src/slow.js`).
 same three checks at the same 4-hour close, and the same wait after a sale. They sell when momentum
 or the uptrend is lost, or at the sender's own 8% stop, and not when the price falls back 4 ATRs.
 
-Three pots of Rp1.000.000 pay the same costs (0.3111% on a buy and 0.5211% on a sale: Indodax's fee
-and tax, and a price 0.1% worse). Two follow these rules. The third follows the rules that trade, the
-way the sender does: it buys and sells with the practice account's Bitcoin and has the sender's own
-8% stop. The phone page, its copy and `/v1/indodax/view` show all three. Their record is separate
-(storage key `slow`) and the practice account is only read, so they never become a signal for the
-sender, an order or a Telegram message.
+**The three busiest coins** (since 23 December) is not about Bitcoin alone:
+
+- **The list**: on the first of each month the three coins with the most trade of the last 90 days, out
+  of 15 that Indodax sells for rupiah. Bitcoin and Ether have always been on it.
+- **In**: on the day a coin of the list closes above its highest close of the last 40 days, and only
+  while Bitcoin is above the average of its last 100 daily closes.
+- **Out**: at a stop 2.5 average daily ranges (ATR, 14 days) under the price paid, at a goal six times
+  that far above it, or after 40 days. The price is looked at every 5 minutes.
+- **How much**: so much that the stop costs 3% of the pot, and at most a third of the pot in one coin.
+
+Four pots of Rp1.000.000 pay the same costs (0.3111% on a buy and 0.5211% on a sale: Indodax's fee
+and tax, and a price 0.1% worse; 0.2% worse for a coin other than Bitcoin). Three follow these rules.
+The fourth follows the rules that trade, the way the sender does: it buys and sells with the practice
+account's Bitcoin and has the sender's own 8% stop. The phone page, its copy and `/v1/indodax/view`
+show all four. Their records are separate (storage keys `slow` and `coins`) and the practice account
+is only read, so they never become a signal for the sender, an order or a Telegram message.
 
 The same comparison on past prices up to 22 December 2026 (signals from Binance's candles, bought
 and sold at Indodax's rupiah prices, the whole pot in each trade, the same costs), as the yearly
@@ -202,7 +212,31 @@ result and the worst drop from a peak:
   to 2012, American shares 2000 to 2013, oil and others) it ended the rule with 60 to 121% of the pot
   left. In about one of five shuffled five-year futures it ended a rule that still worked.
 
-All three were chosen with these prices in view, so this is a result on past prices, not a promise.
+**The three coins on past prices** (1 July 2018 to 22 December 2026, the coins' prices in USDT times
+the rupiah for one USDT, the same costs; the other pots above are at Indodax's own Bitcoin prices, where
+they do a little better than at these):
+
+| Since | The three busiest coins | The slower rule at the same prices |
+|---|---|---|
+| July 2018 | +40.0%, -21.8% | +28.4%, -24.3% |
+| January 2023 | +30.5%, -21.8% | +23.4%, -23.7% |
+
+- 107 trades, about 13 a year, 59 of 100 won. 2018 (-3.1%) and 2022 (-14.8%) were the losing years.
+- **No hindsight in the list**: it was made from 277 coins, 66 of them gone since, with what was known
+  in that month.
+- **Looked for in 448 nearby settings**: 423 made money in both halves of the past. Of the 20 best of
+  2018 to 2022, 17 also made more for each point of their worst drop than the slower rule after 2022.
+- **At six hours of the day**, written a second time from scratch: 34 to 42% a year, worst drops of 21
+  to 24%. With every price 1% worse: 31% a year, worst drop 29%.
+- **Bitcoin alone from 2012 to June 2018**, years no setting was chosen on, with up to the whole pot in
+  it: 91 to 114% a year at the six hours with worst drops of 21 to 29% (the slower rule 89 to 112%, 23
+  to 32%), and 56 to 62 of 100 trades won.
+- **Buying the same coins on random days** with the same stop, goal and size did as well in none of 300
+  tries (22% a year in the middle). Lists of 10 and 20 coins did worse, and so did one without Bitcoin.
+- `src/coins.js` run over those years placed the orders of the test: 210 of 214 the same, the other four
+  a few days apart after a day in May 2019 that Binance was closed for some hours.
+
+All four were chosen with these prices in view, so this is a result on past prices, not a promise.
 The pots measure it on days nobody has seen yet, and that takes months, not weeks.
 
 **Known signals do not win almost every trade.** The same day 30 of them (moving averages, MACD,
@@ -516,7 +550,7 @@ appears, every trade message says "practice", and no secret is printed.
 
 | Address | What it answers |
 |---|---|
-| `GET /v1/status` | alive, which build, whether a bot is connected and the agent is running. Its `indodax` block shows the sender's state as yes/no and counts only (mode, paused, keys set, key checked, safety stop, open copies, real copies): no amounts, coins or results. Its `slow` block says whether the two rules on practice money run: since when, the last close each read, holding or not, how many trades, and when the slower one crossed its stop line (`endedAt`) |
+| `GET /v1/status` | alive, which build, whether a bot is connected and the agent is running. Its `indodax` block shows the sender's state as yes/no and counts only (mode, paused, keys set, key checked, safety stop, open copies, real copies): no amounts, coins or results. Its `slow` block says whether the two rules on practice money run: since when, the last close each read, holding or not, how many trades, and when the slower one crossed its stop line (`endedAt`). Its `coins` block says the same about the rule with three coins, with how many it holds |
 | `GET /v1/probe` | whether the Worker can read live prices from each source |
 | `POST /v1/setup` | owner only (setup code): connect a bot token, set the webhook, make a pairing link |
 | `POST /v1/telegram` | Telegram's webhook, checked with the secret Telegram sends back |
@@ -546,7 +580,8 @@ prices.
 | File | What it holds |
 |---|---|
 | `src/strategy.js` | the rules |
-| `src/slow.js` | the two other rules on practice money: the slower daily one with its stop line, the one without the trailing stop, the three pots and their costs |
+| `src/slow.js` | two of the other rules on practice money: the slower daily one with its stop line, the one without the trailing stop, and the pots and costs they share with the rules that trade |
+| `src/coins.js` | the third of them: the three busiest coins, its list, its pot and its three ways out |
 | `src/paper.js` | the practice account (fees, slippage) |
 | `src/backtest.js` | the rules replayed on past candles |
 | `src/market.js` | live candles from Gate, Kraken, MEXC, OKX, Binance |
