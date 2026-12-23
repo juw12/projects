@@ -430,7 +430,7 @@ Static site, no backend, so hosting is free (GitHub Pages). Everything runs in t
 
 | Provider | Cost | Setup |
 |---|---|---|
-| Glow Free (default for guests) | Free | None: works right away via Pollinations' anonymous tier (GPT-OSS 20B, shared, rate-limited). When that fails, GlowChat, GlowRoom and GlowLead carry on with OVHcloud's and LLM7's anonymous tiers, which have small allowances (seen in December 2026: one request a year for each OVHcloud model) |
+| Glow Free (default for guests) | Free | None: works right away via Pollinations' anonymous tier (GPT-OSS 20B, shared, rate-limited). When that fails, GlowChat, GlowRoom and GlowLead carry on with OVHcloud's and LLM7's anonymous tiers, which have small allowances (seen in December 2026: two requests a minute for Qwen 3.8, one a year for each other OVHcloud model) |
 | Glow AI (sign in) | Free for you and for Glow | Click **Sign in**: a free [Puter](https://puter.com) account; GPT, Claude, Gemini, DeepSeek… with no key |
 | Demo | Free | None: offline canned replies to show every mode |
 | OpenRouter | Free models available | Paste a free key from openrouter.ai/keys in Settings |

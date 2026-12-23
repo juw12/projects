@@ -109,28 +109,34 @@ class CrewFreeBackupTests(unittest.TestCase):
     def test_refused_question_goes_to_a_backup_and_stays_there(self):
         result = self.ask({"main": 400, "others": "backup"}, asks=2)
         self.assertEqual(result["replies"], ["backup", "backup"])
-        self.assertEqual(result["who"], ["main"] + ["Meta-Llama-3_3-70B-Instruct"] * 2)
-        self.assertEqual(result["calls"][1]["keys"], ["messages", "model", "stream", "temperature"])
+        self.assertEqual(result["who"], ["main"] + ["Qwen3.8-27B"] * 2)
+
+    def test_each_backup_gets_its_own_settings(self):
+        # Without a length OVHcloud cuts the answer at about 500 tokens, and Qwen 3.8 spends those on thinking.
+        result = self.ask({"main": 400, "Qwen3.8-27B": "limit", "others": "next"})
+        self.assertEqual(result["replies"], ["next"])
+        self.assertEqual(result["calls"][1]["keys"], ["max_tokens", "messages", "model", "reasoning_effort", "stream", "temperature"])
+        self.assertEqual(result["calls"][2]["keys"], ["messages", "model", "stream", "temperature"])
 
     def test_main_service_is_tried_again_after_its_rest(self):
         result = self.ask({"main": [400, "back"], "others": "backup"}, asks=2, gapMs=31 * 60000)
         self.assertEqual(result["replies"], ["backup", "back"])
 
     def test_busy_backup_hands_over_without_waiting(self):
-        result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": "limit", "gpt-oss-120b": 404, "others": "third"})
+        result = self.ask({"main": 400, "Qwen3.8-27B": "limit", "Meta-Llama-3_3-70B-Instruct": 404, "others": "third"})
         self.assertEqual(result["replies"], ["third"])
-        self.assertEqual(result["who"][-1], "Qwen3.5-397B-A17B")
+        self.assertEqual(result["who"][-1], "gpt-oss-120b")
         self.assertEqual(result["waits"], [])
 
     def test_all_busy_waits_then_carries_on(self):
-        result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": ["limit", "later"], "others": "limit"})
+        result = self.ask({"main": 400, "Qwen3.8-27B": ["limit", "later"], "others": "limit"})
         self.assertEqual(result["replies"], ["later"])
         self.assertEqual(result["waits"], [20000])
 
     def test_always_busy_gives_up_with_a_clear_message(self):
         result = self.ask({"main": 400, "others": "limit"})
         self.assertIn("free AIs are all busy", result["replies"][0])
-        self.assertEqual(len(result["calls"]), 1 + 5 * 6)
+        self.assertEqual(len(result["calls"]), 1 + 6 * 6)
 
     def test_used_up_services_are_left_alone_and_the_message_says_until_when(self):
         result = self.ask({"main": 400, "default": "no tokens", "others": "used up"}, asks=2)
@@ -138,7 +144,7 @@ class CrewFreeBackupTests(unittest.TestCase):
             self.assertIn("allowance is used up", reply)
             self.assertIn("about 25 hours", reply)
         self.assertEqual(result["who"].count("main"), 2)
-        self.assertEqual(len(result["calls"]), 1 + 5 + 1)
+        self.assertEqual(len(result["calls"]), 1 + 6 + 1)
         self.assertEqual(result["waits"], [])
 
     def test_a_used_up_service_is_asked_again_after_the_stated_time(self):
@@ -148,12 +154,12 @@ class CrewFreeBackupTests(unittest.TestCase):
     def test_only_services_with_allowance_left_are_waited_for(self):
         result = self.ask({"main": 400, "default": ["limit", "limit", "mine"], "others": "used up"})
         self.assertEqual(result["replies"], ["mine"])
-        self.assertEqual(result["who"], ["main", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b", "Qwen3.5-397B-A17B",
-                                         "Mistral-Small-3.2-24B-Instruct-2506"] + ["default"] * 3)
+        self.assertEqual(result["who"], ["main", "Qwen3.8-27B", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b",
+                                         "Qwen3.5-397B-A17B", "Mistral-Small-3.2-24B-Instruct-2506"] + ["default"] * 3)
         self.assertEqual(result["waits"], [20000, 20000])
 
     def test_empty_backup_answer_moves_to_the_next(self):
-        result = self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": "empty", "others": "full"})
+        result = self.ask({"main": 400, "Qwen3.8-27B": "empty", "others": "full"})
         self.assertEqual(result["replies"], ["full"])
 
     def test_free_limit_of_the_main_service_is_still_waited_out(self):
@@ -166,8 +172,8 @@ class CrewFreeBackupTests(unittest.TestCase):
         self.assertLess(sum(result["waits"]), 60000)
 
     def test_region_rules_hide_a_backup(self):
-        result = self.ask({"main": 400, "others": "ok"}, hidden=["ovh::Meta-Llama-3_3-70B-Instruct"])
-        self.assertEqual(result["who"], ["main", "gpt-oss-120b"])
+        result = self.ask({"main": 400, "others": "ok"}, hidden=["ovh::Qwen3.8-27B"])
+        self.assertEqual(result["who"], ["main", "Meta-Llama-3_3-70B-Instruct"])
 
     WIKI = json.dumps({"query": {"search": [
         {"title": "O-ring", "snippet": "An O-ring is a <b>seal</b> kept in a groove with some squeeze"},

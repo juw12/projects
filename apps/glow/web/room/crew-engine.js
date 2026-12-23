@@ -124,9 +124,12 @@
     return /free limit|rate limit|too many/i.test(detail || '') || status === 429 ? 15 : 0;
   }
   // Glow Free's backups, the same no-key services GlowChat uses. When the main service fails outright (in December
-  // 2026 it answered 400 to every new question), the crew asks these in turn. Every OVHcloud model has its own limit.
+  // 2026 it answered 400 to every new question), the crew asks these in turn. Every OVHcloud model has its own limit:
+  // that month Qwen 3.8 took 2 questions a minute per network, the others one a year. OVHcloud also cuts an answer at
+  // about 500 tokens unless a length is asked for, and Qwen 3.8 can spend all of that on thinking. Hence its settings.
   const OVH_FREE_CHAT = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
   const GLOW_FREE_BACKUPS = [
+    { value: 'ovh::Qwen3.8-27B', url: OVH_FREE_CHAT, settings: { max_tokens: 4000, reasoning_effort: 'none' } },
     { value: 'ovh::Meta-Llama-3_3-70B-Instruct', url: OVH_FREE_CHAT },
     { value: 'ovh::gpt-oss-120b', url: OVH_FREE_CHAT },
     { value: 'ovh::Qwen3.5-397B-A17B', url: OVH_FREE_CHAT },
@@ -608,8 +611,8 @@
       onBackup = true;
       url = backup.url;
       body.model = backup.value.split('::')[1];
-      delete body.reasoning_effort; // only the main service's model takes these
-      delete body.seed;
+      for (const name of ['reasoning_effort', 'seed', 'max_tokens']) delete body[name]; // set per service
+      Object.assign(body, backup.settings);
       return true;
     };
     // After a failure: move on to a backup, or to the next one. false when there is nothing left to try.

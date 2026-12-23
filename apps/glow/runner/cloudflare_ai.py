@@ -64,6 +64,8 @@ class CloudflareAI:
             except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
                 # An unanswered question may still have been counted, so the amount set aside stays used.
                 reason = f"{type(error).__name__} {getattr(error, 'code', '')}".strip()
+                if getattr(error, "code", 0) in (401, 403):
+                    reason += ": this API token may not use Workers AI, it needs the account permission 'Workers AI'"
                 print(f"  [cloudflare] {model}: {reason}", flush=True)
                 continue
             usage = reply.get("usage") or {}

@@ -49,8 +49,8 @@ const KEY_PROVIDERS = [
 const FREE_AI_URL = "https://text.pollinations.ai/openai";
 const FREE_MODEL = { value: "free::openai-fast", label: "Glow Free: GPT-OSS 20B (no sign-in needed)", short: "Glow Free", group: "Free: works right away" };
 // More free AI with no key and no sign-up, built in like Glow Free (checked 2026-10; both answer browsers directly):
-// OVHcloud AI Endpoints' anonymous tier (2 requests a minute for each model, per network) and LLM7.io's anonymous
-// tier (about 10 requests a minute per network). Every service and every OVHcloud model has its own limit, so when
+// OVHcloud AI Endpoints' anonymous tier (a limit for each model, per network; in December 2026 Qwen 3.8 took 2 requests
+// a minute and the others one a year) and LLM7.io's anonymous tier. Every service has its own limit too, so when
 // one is busy or used up Glow switches to the next one by itself. (Checked and left out: AI Horde, a slow volunteer
 // queue of mostly role-play models; DeepInfra, mlvoca and others that now need a key or don't answer browsers.)
 const OVH_FREE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1";
@@ -59,8 +59,10 @@ const KEYLESS_PROVIDERS = {
   ovh: { name: "OVHcloud", base: OVH_FREE_URL, limitPerModel: true },
   llm7: { name: "LLM7", base: LLM7_URL, limitPerModel: false },
 };
-// Best first: this is also the order in which they take over from each other.
+// Best first: this is also the order in which they take over from each other. `settings` goes with every request:
+// OVHcloud cuts an answer at about 500 tokens unless a length is asked for, and Qwen 3.8 can spend all of that on thinking.
 const KEYLESS_MODELS = [
+  { value: "ovh::Qwen3.8-27B", label: "Free: Qwen 3.8 27B (OVHcloud, no sign-in needed)", short: "Qwen 3.8 27B", group: FREE_MODEL.group, settings: { max_tokens: 4000, reasoning_effort: "none" } },
   { value: "ovh::Meta-Llama-3_3-70B-Instruct", label: "Free: Llama 3.3 70B (OVHcloud, no sign-in needed)", short: "Llama 3.3 70B", group: FREE_MODEL.group },
   { value: "ovh::gpt-oss-120b", label: "Free: GPT-OSS 120B (OVHcloud, no sign-in needed)", short: "GPT-OSS 120B", group: FREE_MODEL.group },
   { value: "ovh::Qwen3.5-397B-A17B", label: "Free: Qwen 3.5 397B (OVHcloud, no sign-in needed)", short: "Qwen 3.5 397B", group: FREE_MODEL.group },
@@ -1302,7 +1304,7 @@ async function streamReply(modelValue, system, messages, onText, conv = null) {
     // (Arena, Council, a second Glow window), so the backup is asked directly instead of Puter again.
     // A free key that ran into its own limit hands over to your next free key the same way.
     const allowanceGone = puterAllowanceError(modelValue, error);
-    // The no-sign-in free AI (OVHcloud, LLM7) hands over on any failure: those services change and fill up often.
+    // The no-sign-in free AI (Glow Free, OVHcloud, LLM7) hands over on any failure: those services change and fill up often.
     const freeKeyTired = !allowanceGone && freeModelTired(failedModel, error);
     if (allowanceGone || freeKeyTired) {
       if (allowanceGone) restPuterAllowance();
@@ -1383,7 +1385,8 @@ async function streamProvider(modelValue, system, messages, onText, usage) {
       headers["HTTP-Referer"] = location.origin;
       headers["X-Title"] = "Glow";
     }
-    const payload = { model, stream: true, messages: [{ role: "system", content: system }, ...mergeRoles(clean)] };
+    const listed = KEYLESS_MODELS.find((m) => m.value === `${provider}::${model}`);
+    const payload = { model, stream: true, messages: [{ role: "system", content: system }, ...mergeRoles(clean)], ...listed?.settings };
     if (lowPowerOn()) payload.max_tokens = lowPowerMaxTokens(model);
     const body = JSON.stringify(payload);
     // Shared free endpoints sometimes accept a request and never answer, stall mid-stream (or send only
@@ -2147,10 +2150,11 @@ function isFreeKeyModel(modelValue) {
   const { provider } = splitModel(modelValue || "");
   return KEY_PROVIDERS.some((p) => p.id === provider) || isKeylessProvider(provider) || modelValue === FREE_MODEL.value || /^openrouter::.*:free$/.test(modelValue || "");
 }
-// Whether a failed free model should hand over to the next free AI.
+// Whether a failed free model should hand over to the next free AI. Those with no sign-in do so on any failure
+// (in December 2026 Glow Free's service answered 400 to every new question).
 function freeModelTired(modelValue, error) {
   if (!error || error.name === "AbortError" || !isFreeKeyModel(modelValue)) return false;
-  return isKeylessProvider(splitModel(modelValue).provider) || FREE_KEY_LIMIT.test(errorText(error));
+  return modelValue === FREE_MODEL.value || isKeylessProvider(splitModel(modelValue).provider) || FREE_KEY_LIMIT.test(errorText(error));
 }
 // The provider whose other models share the same limit ("" when each model has its own, like OVHcloud).
 function limitedTogether(modelValue) {
@@ -5471,6 +5475,23 @@ async function selfTest() {
   const freeBody = JSON.parse(freeRequest.options.body);
   expect("guest: free AI answers with no key or sign-in", freeText.endsWith("Free hello") && freeRequest.url === `${FREE_AI_URL}/chat/completions`
     && !freeRequest.options.headers.Authorization && freeBody.model === "openai-fast" && freeBody.stream === true);
+  const sentTo = async (modelValue) => {
+    let body = null;
+    window.fetch = async (url, options) => {
+      body = JSON.parse(options.body);
+      return new Response(new Blob(['data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n']).stream(), { status: 200 });
+    };
+    try {
+      await streamReply(modelValue, "Be brief.", [{ role: "user", content: "hi" }], () => {});
+    } finally {
+      window.fetch = realFetch;
+    }
+    return body;
+  };
+  const qwenBody = await sentTo("ovh::Qwen3.8-27B");
+  const llamaBody = await sentTo("ovh::Meta-Llama-3_3-70B-Instruct");
+  expect("no sign-in: Qwen 3.8 is asked for a full-length answer without the thinking, the others get no extra settings",
+    qwenBody.max_tokens === 4000 && qwenBody.reasoning_effort === "none" && Object.keys(llamaBody).sort().join(" ") === "messages model stream");
   const sseOk = 'data: {"choices":[{"delta":{"content":"After the wait"}}]}\n\ndata: [DONE]\n\n';
   let noticeDuringWait = null;
   let throttleCalls = 0;
@@ -5999,7 +6020,7 @@ async function selfTest() {
       && NETWORK_PROVIDERS.has("ovh") && NETWORK_PROVIDERS.has("llm7") && KEYLESS_MODELS.every((m) => m.group === FREE_MODEL.group && isFreeKeyModel(m.value)));
   expect("no sign-in: without keys the no-sign-in AI back up Puter first, best first, with Glow Free last",
     allowanceBackupModels().map((m) => m.value).join(" ") === KEYLESS_MODELS.map((m) => m.value).join(" ") + " " + FREE_MODEL.value
-      && allowanceBackupModel().value === "ovh::Meta-Llama-3_3-70B-Instruct");
+      && allowanceBackupModel().value === "ovh::Qwen3.8-27B");
   let limitTries = 0;
   const busyResponse = await fetchWithRetry(async () => {
     limitTries += 1;
@@ -6009,8 +6030,9 @@ async function selfTest() {
   const keylessCalls = [];
   streamProvider = async (modelValue, sys, msgs, onText) => {
     keylessCalls.push(modelValue);
-    if (modelValue === "ovh::Meta-Llama-3_3-70B-Instruct" || modelValue.startsWith("llm7::")) throw new Error("Rate limited by the provider. Wait a moment or pick another free model.");
-    if (modelValue === "ovh::gpt-oss-120b") throw new Error("Provider error 404. The model does not exist.");
+    if (modelValue === "ovh::Qwen3.8-27B" || modelValue.startsWith("llm7::")) throw new Error("Rate limited by the provider. Wait a moment or pick another free model.");
+    if (modelValue === "ovh::Meta-Llama-3_3-70B-Instruct") throw new Error("Provider error 404. The model does not exist.");
+    if (modelValue === FREE_MODEL.value) throw new Error(friendlyError(400, '{"error":"Bad Request"}', "free"));
     onText(`answer from ${modelValue}`);
     return `answer from ${modelValue}`;
   };
@@ -6018,19 +6040,23 @@ async function selfTest() {
   let llm7Reply = "";
   let keylessBackup = "";
   try {
-    keylessReply = await streamReply("ovh::Meta-Llama-3_3-70B-Instruct", "Be brief.", [{ role: "user", content: "hi" }], () => {});
+    const refusedReply = await streamReply(FREE_MODEL.value, "Be brief.", [{ role: "user", content: "hi" }], () => {});
+    expect("no sign-in: when Glow Free refuses a question (error 400), the next free AI answers it",
+      refusedReply === "answer from ovh::gpt-oss-120b" && keylessCalls.splice(0).slice(0, 2).join(" ") === `${FREE_MODEL.value} ovh::Qwen3.8-27B`);
+    restingFreeModels.clear();
+    keylessReply = await streamReply("ovh::Qwen3.8-27B", "Be brief.", [{ role: "user", content: "hi" }], () => {});
     const firstCalls = keylessCalls.splice(0);
     expect("no sign-in: a used-up OVHcloud model hands over to the next model, skipping any that fail",
-      keylessReply === "answer from ovh::Qwen3.5-397B-A17B" && firstCalls.join(" ") === "ovh::Meta-Llama-3_3-70B-Instruct ovh::gpt-oss-120b ovh::Qwen3.5-397B-A17B"
-        && lastAnswerModel === "ovh::Qwen3.5-397B-A17B");
+      keylessReply === "answer from ovh::gpt-oss-120b" && firstCalls.join(" ") === "ovh::Qwen3.8-27B ovh::Meta-Llama-3_3-70B-Instruct ovh::gpt-oss-120b"
+        && lastAnswerModel === "ovh::gpt-oss-120b");
     llm7Reply = await streamReply("llm7::default", "Be brief.", [{ role: "user", content: "hi" }], () => {});
     keylessBackup = allowanceBackupModel().value;
   } finally {
     streamProvider = realStreamProvider;
   }
   expect("no sign-in: models that just hit their limit rest for a minute, so the next reply goes straight to one with room",
-    llm7Reply === "answer from ovh::Qwen3.5-397B-A17B" && keylessCalls.join(" ") === "llm7::default ovh::Qwen3.5-397B-A17B"
-      && freeModelResting("ovh::Meta-Llama-3_3-70B-Instruct") && freeModelResting("llm7::default") && keylessBackup === "ovh::Qwen3.5-397B-A17B");
+    llm7Reply === "answer from ovh::gpt-oss-120b" && keylessCalls.join(" ") === "llm7::default ovh::gpt-oss-120b"
+      && freeModelResting("ovh::Qwen3.8-27B") && freeModelResting("llm7::default") && keylessBackup === "ovh::gpt-oss-120b");
   restingFreeModels.clear();
   models = modelsBeforeQuota;
   selectChatModel(quotaModel, false);
