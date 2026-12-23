@@ -40,8 +40,9 @@
 // While the sender is in real mode the owner hears about the real account only: the practice
 // account still runs (its signals are what the sender copies), but its messages stay off.
 //
-// Next to them a slower daily rule runs on pretend money (slow.js), to compare it with the rules
-// that trade. It has a record of its own, sends nothing, and only the report pages show it.
+// Next to them two other rules run on pretend money (slow.js), to compare them with the rules that
+// trade: a slower daily one, and the same rules without their trailing stop. They have a record of
+// their own, send nothing, and only the report pages show them.
 //
 // One Durable Object, the Trader, holds the bot's settings and the practice account. Its alarm
 // rings every 5 minutes: that is the agent's round. Everything it does happens one thing at a
@@ -52,7 +53,7 @@
 // "enabled", the API secrets are set AND the owner sends /live on confirm. With any of the three
 // missing, no real order can be sent.
 
-import { TICK_MS, newState, readSignals, tick } from "./agent.js";
+import { TICK_MS, look, newState, readSignals, tick } from "./agent.js";
 import { DESK_MODEL, SAMPLE_BRIEF, convene } from "./desk.js";
 import { createTokocrypto } from "./exchange.js";
 import { MAX_SPREAD_PERCENT, armedBy, drain, limitsOf, liveOf, marketBlock, missingFor, venueOf } from "./live.js";
@@ -79,7 +80,7 @@ import {
 import { SOURCE_NAMES, TIMEFRAMES, closedCandles, createMarket } from "./market.js";
 import { changes as mt5Changes, cleanReport, wantedOf } from "./mt5.js";
 import * as render from "./render.js";
-import { SLOW, follow, judgeDay, lastClose, startSlow } from "./slow.js";
+import { SLOW, complete, follow, judgeCandle, judgeDay, lastClose, startSlow } from "./slow.js";
 import { createTelegram } from "./telegram.js";
 import { TWIN_COMMANDS, answer as twinAnswer, changes as twinChanges, cleanSnapshot, retired as twinRetired } from "./twin.js";
 import { VERSION, clip, errorText, json, randomHex, safeEqual, sha256Hex } from "./util.js";
@@ -130,6 +131,12 @@ function senderOf(update) {
     return { from: query.from, chat: query.message && query.message.chat, text: "", callback: query };
   }
   return { from: null, chat: null, text: "" };
+}
+
+// A price source can be late with the candle that has just closed. Without it nothing is judged yet.
+function needLast(closed, length, now) {
+  const last = closed[closed.length - 1];
+  if (!last || last.t + length !== lastClose(now, length)) throw new Error("the last finished candle is not there yet");
 }
 
 // Everything is built by one function so the tests can hand in a pretend network and a pretend clock.
@@ -372,9 +379,15 @@ export function createWorker(overrides) {
       }
     }
 
-    // The slower daily rule on practice money (slow.js), once per round and after it. It reads the
-    // practice account and writes only its own record. The daily prices are asked for once a day; when
-    // they cannot be read, the next round asks again.
+    // The record of the rules on practice money (slow.js), or null before their first round.
+    async slowRecord() {
+      const record = await this.storage.get("slow");
+      return record ? complete(record, deps.now()) : null;
+    }
+
+    // One round for those rules, after the agent's own. It reads the practice account and writes
+    // only their record. Each rule judges a finished candle once. When its candles cannot be read,
+    // the other rule goes on and the next round asks again.
     async slowRound() {
       try {
         const state = await this.state();
@@ -383,18 +396,37 @@ export function createWorker(overrides) {
         const rate = rateOfState(state);
         if (!rate || !mark || !mark.price || now - mark.at >= TICK_MS) return; // no rupiah price from this round
         const price = mark.price * rate;
-        const record = (await this.storage.get("slow")) || startSlow(price, now);
+        const record = (await this.slowRecord()) || startSlow(price, now);
         follow(record, state.portfolio.positions[SLOW.symbol] || null, price, now);
         await this.storage.put("slow", record);
-        const close = lastClose(now);
-        if (record.judged === close) return;
-        const { candles } = await market.candles(SLOW.symbol, "1d", SLOW.average + 10);
-        const days = closedCandles(candles, "1d", now);
-        if (!days.length || days[days.length - 1].t + TIMEFRAMES["1d"].ms !== close) throw new Error("the last finished day is not there yet");
-        judgeDay(record, days.map((day) => day.c), now);
-        await this.storage.put("slow", record);
+
+        const attempt = async (name, work) => {
+          try {
+            await work();
+            await this.storage.put("slow", record);
+          } catch (error) {
+            console.log(`${name} not run: ` + clip(errorText(error), 300));
+          }
+        };
+        const { timeframe } = state.settings;
+        const length = TIMEFRAMES[timeframe].ms;
+        if (record.noTrail.judged !== lastClose(now, length)) {
+          await attempt("rules without the trailing stop", async () => {
+            const view = await look(market, SLOW.symbol, timeframe, now);
+            needLast(view.closed, length, now);
+            judgeCandle(record, view, length, now);
+          });
+        }
+        if (record.judged !== lastClose(now)) {
+          await attempt("slower rule", async () => {
+            const { candles } = await market.candles(SLOW.symbol, "1d", SLOW.average + 10);
+            const days = closedCandles(candles, "1d", now);
+            needLast(days, TIMEFRAMES["1d"].ms, now);
+            judgeDay(record, days.map((day) => day.c), now);
+          });
+        }
       } catch (error) {
-        console.log("slower rule not run: " + clip(errorText(error), 300));
+        console.log("rules on practice money not run: " + clip(errorText(error), 300));
       }
     }
 
@@ -412,7 +444,7 @@ export function createWorker(overrides) {
       const mt5 = (await this.storage.get("mt5")) || {};
       const indodax = (await this.storage.get("indodax")) || {};
       const copies = indodax.report || null;
-      const slow = (await this.storage.get("slow")) || null;
+      const slow = await this.slowRecord();
       return json({
         configured: !!config.token,
         bot: config.bot ? config.bot.username : null,
@@ -434,8 +466,18 @@ export function createWorker(overrides) {
           openCopies: copies ? copies.positions.length : null,
           realOpen: copies ? copies.positions.filter((position) => position.real).length : null,
         },
-        // The slower rule on pretend money (slow.js): is it running, and did it read today's prices.
-        slow: slow ? { startedAt: slow.startedAt, judgedAt: slow.judged || null, holding: slow.slow.btc > 0, trades: slow.slow.trades.length } : null,
+        // The rules on pretend money (slow.js): are they running, did they read their last candle,
+        // and has the slower one crossed its stop line. No amounts here either.
+        slow: slow
+          ? {
+              startedAt: slow.startedAt,
+              judgedAt: slow.judged || null,
+              holding: slow.slow.btc > 0,
+              trades: slow.slow.trades.length,
+              endedAt: slow.slow.ended ? slow.slow.ended.at : null,
+              noTrail: { startedAt: slow.noTrail.startedAt, judgedAt: slow.noTrail.judged || null, holding: slow.noTrail.btc > 0, trades: slow.noTrail.trades.length },
+            }
+          : null,
       });
     }
 
@@ -934,12 +976,12 @@ export function createWorker(overrides) {
     }
 
     // The full report with what the strategy sees, kept for half a minute so a page that reloads
-    // does not read the price sources every time. Only these pages show the slower rule's pots.
+    // does not read the price sources every time. Only these pages show the rules on practice money.
     async indodaxSeen() {
       const now = deps.now();
       if (this.reportSeen && now - this.reportSeen.at < 30000 && now >= this.reportSeen.at) return this.reportSeen;
       const state = await this.state();
-      const view = { ...(await this.indodaxLook(state)), slow: (await this.storage.get("slow")) || null };
+      const view = { ...(await this.indodaxLook(state)), slow: await this.slowRecord() };
       const extra = view.report ? await this.indodaxExtra(state, view) : null;
       this.reportSeen = { at: now, view, extra };
       return this.reportSeen;

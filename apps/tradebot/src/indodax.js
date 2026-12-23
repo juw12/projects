@@ -791,7 +791,7 @@ function reviewText(report, now) {
   return ["🔔 <b>Indodax self-study</b>", learnVerdict(report.learn), `<code>/learn</code> shows the study (${ago(now - report.learn.at)}).`].join("\n");
 }
 
-// ---------------------------------------------------------------- the slower rule
+// ---------------------------------------------------------------- the rules on practice money
 
 function potLine(name, pot, now) {
   const worth = potWorth(pot, now);
@@ -806,24 +806,37 @@ function potLine(name, pot, now) {
   return `• ${name}: <b>${rp(worth)}</b> (${pct((worth / SLOW.start - 1) * 100)}) · ${words.join(" · ")}`;
 }
 
-// The slower daily rule next to the rules that trade, both on pretend money (slow.js). Only the
-// report pages have it (view.slow, index.js); no Telegram message does.
-function slowLines(record) {
-  const { rule } = record;
-  const lines = [
-    `<b>Slower rule on practice money</b> (since ${day(record.startedAt)})`,
-    `Two pretend pots of ${rp(SLOW.start)} each, side by side. Nothing here is bought at Indodax, but its costs are taken off as if it were.`,
-    potLine("Slower rule", record.slow, record.price),
-    potLine("The rules that trade now", record.live, record.price),
-    `• Bitcoin itself: ${pct((record.price / record.startPrice - 1) * 100)} (price of ${clock(record.at)})`,
-  ];
-  if (!rule) return [...lines, "The slower rule has not read its daily prices yet. It tries again every 5 minutes."];
+// What the slower rule wants after the last daily close, and how far its pot is from its stop line.
+function slowerRule({ rule, judged, slow, price: now, at }) {
+  if (!rule) return ["The slower rule has not read its daily prices yet. It tries again every 5 minutes."];
+  const far = `${Math.round(SLOW.endDip * 100)}% under its top`;
+  const long = `no new top for ${Math.round(SLOW.endWait / (365 * 24 * 60 * 60 * 1000))} years`;
+  if (slow.ended) {
+    return [`The slower rule <b>ended</b> on ${day(slow.ended.at)}: its pot ${slow.ended.why === "dip" ? `was ${far}` : `had made ${long}`}. It sold all its Bitcoin and does not start again by itself.`];
+  }
   const gap = Math.round(Math.abs(rule.close / rule.average - 1) * 100);
   const wants = rule.wanted > 0 ? `hold Bitcoin with about ${Math.round(rule.wanted * 100)}% of the pot</b>, the rest in rupiah. The more the price swings, the smaller that part` : "stay in rupiah</b>";
+  const under = Math.round(Math.max(0, 1 - potWorth(slow, now) / slow.peak) * 100);
   return [
-    ...lines,
-    `The slower rule says: <b>${wants}. On ${clock(record.judged)} Bitcoin was at ${price(rule.close)}, ${gap ? `${gap}%` : "less than 1%"} ${rule.close > rule.average ? "above" : "under"} its average of the last ${SLOW.average} days (${price(rule.average)}).`,
-    "→ It looks once a day, just after 07:00 WIB, and skips small changes to save costs. A few weeks prove nothing: compare the two after some months.",
+    `The slower rule says: <b>${wants}. On ${clock(judged)} Bitcoin was at ${price(rule.close)}, ${gap ? `${gap}%` : "less than 1%"} ${rule.close > rule.average ? "above" : "under"} its average of the last ${SLOW.average} days (${price(rule.average)}).`,
+    `Its stop line: it ends for good when its pot is ${far}, or has made ${long}. Now it is ${under}% under, and the last top was ${ago(at - slow.peakAt)}.`,
+  ];
+}
+
+// Two other rules next to the rules that trade, all on pretend money (slow.js). Only the report
+// pages have it (view.slow, index.js); no Telegram message does.
+function slowLines(record) {
+  const { slow, live, noTrail } = record;
+  const later = day(noTrail.startedAt) === day(record.startedAt) ? "" : ` (since ${day(noTrail.startedAt)})`;
+  return [
+    `<b>Three rules on practice money</b> (since ${day(record.startedAt)})`,
+    `Three pretend pots of ${rp(SLOW.start)} each, side by side. Nothing here is bought at Indodax, but its costs are taken off as if it were.`,
+    potLine("Slower rule", slow, record.price),
+    potLine("The rules that trade now", live, record.price),
+    potLine(`The same without the trailing stop${later}`, noTrail, record.price),
+    `• Bitcoin itself: ${pct((record.price / record.startPrice - 1) * 100)} (price of ${clock(record.at)})`,
+    ...slowerRule(record),
+    "→ The slower rule looks once a day, just after 07:00 WIB, and skips small changes to save costs. The trailing stop climbs with the price and sells when it falls back; on past prices it often sold too early. A few weeks prove nothing: compare the three after some months.",
   ];
 }
 
