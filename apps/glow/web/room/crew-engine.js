@@ -118,10 +118,37 @@
   }
   function freeLimitSeconds(status, detail, headerSeconds) {
     if (status !== 402 && status !== 429) return 0;
-    const stated = /retry after\s+(\d+)\s*s/i.exec(detail || '');
+    const stated = /retry (?:after|in)\s+(\d+)\s*s/i.exec(detail || '');
     if (stated) return Number(stated[1]);
     if (headerSeconds) return headerSeconds;
     return /free limit|rate limit|too many/i.test(detail || '') || status === 429 ? 15 : 0;
+  }
+  // Glow Free's backups, the same no-key services GlowChat uses. When the main service fails outright (in December
+  // 2026 it answered 400 to every new question), the crew asks these in turn. Every OVHcloud model has its own limit.
+  const OVH_FREE_CHAT = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
+  const GLOW_FREE_BACKUPS = [
+    { value: 'ovh::Meta-Llama-3_3-70B-Instruct', url: OVH_FREE_CHAT },
+    { value: 'ovh::gpt-oss-120b', url: OVH_FREE_CHAT },
+    { value: 'ovh::Qwen3.5-397B-A17B', url: OVH_FREE_CHAT },
+    { value: 'ovh::Mistral-Small-3.2-24B-Instruct-2506', url: OVH_FREE_CHAT },
+    { value: 'llm7::default', url: 'https://api.llm7.io/v1/chat/completions' }
+  ];
+  const MAIN_FREE_REST_MS = 30 * 60000; // how long the main service is left alone after it failed
+  const BACKUP_ROUNDS = 6;              // how often all backups are asked before a request gives up
+  const LONG_LIMIT_S = 120;             // a longer stated wait is a used-up allowance: that service is left alone until then
+  const backupRestsUntil = new Map();
+  let mainFreeRestsUntil = 0;
+  let backupTurn = 0;
+  const backupRests = item => (backupRestsUntil.get(item.value) || 0) > Date.now();
+  function usedUpMessage(backups) {
+    if (!backups.length || !backups.every(backupRests)) return '';
+    const hours = (Math.min(...backups.map(item => backupRestsUntil.get(item.value))) - Date.now()) / 3600000;
+    const wait = hours < 1 ? 'less than an hour' : hours < 36 ? `about ${Math.ceil(hours)} hours` : `about ${Math.ceil(hours / 24)} days`;
+    return `The free AI allowance is used up. The first free AI is back in ${wait}. Sign in to use Glow AI with your own account.`;
+  }
+  function glowFreeBackups() {
+    const locale = window.GlowLocale;
+    return GLOW_FREE_BACKUPS.filter(item => !locale || !locale.modelAllowed || locale.modelAllowed(item.value));
   }
   // Shared free endpoints sometimes accept a request and then never answer. A timer per request
   // (re-armed on every streamed chunk) aborts it so the crew can retry instead of freezing a mission.
@@ -536,7 +563,7 @@
         emitter.dispatchEvent(new CustomEvent('notice', { detail: glow.notice }));
       }
     }
-    const url = (s.provider === 'custom' && s.baseUrl) ? s.baseUrl : p.url;
+    let url = (s.provider === 'custom' && s.baseUrl) ? s.baseUrl : p.url;
     const model = s.provider === 'glow' ? p.model : (s.model || p.model);
     if (p.needsKey && !s.apiKey) {
       throw new Error(`Add your ${p.label} API key in AI settings (or switch back to Glow AI).`);
@@ -569,6 +596,46 @@
       }
     }
 
+    const backups = s.provider === 'glow' ? glowFreeBackups() : [];
+    let onBackup = false;
+    let askedThisRound = 0;
+    let rounds = 0;
+    let silences = 0; // dropped or unanswered requests in a row: this device may be offline
+    const askBackup = () => {
+      if (backups.every(backupRests)) return false;
+      while (backupRests(backups[backupTurn % backups.length])) backupTurn += 1;
+      const backup = backups[backupTurn % backups.length];
+      onBackup = true;
+      url = backup.url;
+      body.model = backup.value.split('::')[1];
+      delete body.reasoning_effort; // only the main service's model takes these
+      delete body.seed;
+      return true;
+    };
+    // After a failure: move on to a backup, or to the next one. false when there is nothing left to try.
+    const nextFreeAi = async (waitSeconds = 0) => {
+      if (!backups.length || silences > backups.length || (signal && signal.aborted)) return false;
+      if (!onBackup) {
+        mainFreeRestsUntil = Date.now() + MAIN_FREE_REST_MS;
+        slowNotice('The usual Glow Free AI is not answering, so the crew carries on with a free backup AI.');
+      } else {
+        if (waitSeconds > LONG_LIMIT_S) backupRestsUntil.set(backups[backupTurn % backups.length].value, Date.now() + waitSeconds * 1000);
+        else askedThisRound += 1;
+        backupTurn += 1;
+        const ready = backups.filter(item => !backupRests(item)).length;
+        if (ready && askedThisRound >= ready) {
+          askedThisRound = 0;
+          rounds += 1;
+          if (rounds >= BACKUP_ROUNDS) return false;
+          const seconds = Math.min(Math.max(waitSeconds, 20), 60);
+          slowNotice(`The free AIs are all busy, so the crew waits ${seconds} s and carries on.`);
+          await sleepUnlessAborted(seconds * 1000, signal);
+        }
+      }
+      return askBackup();
+    };
+    if (backups.length && Date.now() < mainFreeRestsUntil) askBackup();
+
     let res;
     let limitWaits = 0;
     let timer = null;
@@ -582,19 +649,30 @@
         timer.done();
         if (!timer.timedOut) {
           const dropped = err && err.name === 'TypeError' && !(signal && signal.aborted);
+          if (dropped && onBackup) silences += 1;
+          if (dropped && (onBackup || attempt >= 2) && await nextFreeAi()) {
+            attempt = -1;
+            continue;
+          }
           if (!dropped || attempt >= 2) throw err;
           // The connection dropped (e.g. reset by the network): wait a moment and send it again.
           slowNotice('The connection to the AI dropped, so the request is being sent again…');
           await sleepUnlessAborted(3000, signal);
           continue;
         }
-        if (attempt < 2) {
+        if (!onBackup && attempt < 2) {
           slowNotice('The AI is slow to answer, so the request is being sent again…');
+          continue;
+        }
+        if (onBackup) silences += 1;
+        if (await nextFreeAi()) {
+          attempt = -1;
           continue;
         }
         throw new Error(TIMEOUT_MESSAGE);
       }
       if (res.ok) break;
+      silences = 0;
       const retryAfter = Number(res.headers.get('retry-after')) || 0;
       let detail = '';
       try {
@@ -603,8 +681,17 @@
       } catch (err) {
         detail = res.statusText;
       }
+      if (onBackup) {
+        // A busy or failing backup hands over to the next one at once; each has its own limit.
+        if (await nextFreeAi(freeLimitSeconds(res.status, detail, retryAfter))) {
+          attempt = -1;
+          continue;
+        }
+        throw new Error(usedUpMessage(backups) || `The free AIs are all busy (last answer ${res.status}: ${detail}). Try again in a few minutes, or sign in for faster Glow AI models.`);
+      }
       const limitSeconds = s.provider === 'glow' ? freeLimitSeconds(res.status, detail, retryAfter) : 0;
-      if (limitSeconds && limitWaits < 6) {
+      const usedUp = limitSeconds > LONG_LIMIT_S;
+      if (limitSeconds && !usedUp && limitWaits < 6) {
         limitWaits += 1;
         attempt -= 1; // waiting out the free limit doesn't use up the normal retries
         const seconds = Math.min(limitSeconds, 60) + 1;
@@ -617,14 +704,18 @@
         await sleepUnlessAborted(seconds * 1000, signal);
         continue;
       }
-      if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+      if (!usedUp && (res.status === 429 || res.status >= 500) && attempt < 3) {
         await sleepUnlessAborted(Math.max(retryAfter * 1000, [2500, 6000, 12000][attempt]), signal);
+        continue;
+      }
+      if (await nextFreeAi()) {
+        attempt = -1;
         continue;
       }
       if (/turnstile/i.test(detail) && /^(localhost|127\.)/.test(location.hostname)) {
         throw new Error('Glow Free does not accept requests from localhost. Open the live site (github.io), or add your own API key in AI settings.');
       }
-      throw new Error(`AI provider error ${res.status}: ${detail}`);
+      throw new Error(usedUpMessage(backups) || `AI provider error ${res.status}: ${detail}`);
     }
 
     const contentType = res.headers.get('content-type') || '';
@@ -644,6 +735,7 @@
         : (json.choices?.[0]?.message?.content || '');
       if (!text.trim()) {
         if (emptyRetries > 0) {
+          if (onBackup) backupTurn += 1;
           await waitAfterEmpty(s, emptyRetries, signal);
           return chatOnce({ system, messages, onToken, signal, maxTokens, temperature, noStream: true, emptyRetries: emptyRetries - 1, glowFree: true });
         }
@@ -721,6 +813,7 @@
     if (!full.trim()) {
       if (emptyRetries > 0) {
         // Some free/shared endpoints occasionally return an empty (or stalled) stream; wait, then retry without streaming.
+        if (onBackup) backupTurn += 1;
         await waitAfterEmpty(s, emptyRetries, signal);
         return chatOnce({ system, messages, onToken, signal, maxTokens, temperature, noStream: true, emptyRetries: emptyRetries - 1, glowFree: true });
       }
@@ -795,12 +888,48 @@
     q => 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q)
   ];
 
-  async function webSearch(query, signal) {
-    for (const engine of SEARCH_ENGINES) {
+  // News questions go to Bing News first (the last 7 days): web results for them are mostly home pages.
+  const NEWS_WORDS = /\b(news|headlines?|berita)\b|新闻|新聞/i;
+  const newsEngine = q => 'https://www.bing.com/news/search?q=' + encodeURIComponent(q) + encodeURIComponent('&qft=interval="8"');
+
+  // Bing News prints a story's age ("5d") above its title; the parser reads what is below it.
+  function newsAgeBelowTitle(md) {
+    return md.replace(/^(\d+\s?(?:m|h|d))\s*\n+(## \[.*)$/gm, '$2\n($1 ago)');
+  }
+
+  // Search engines sometimes answer an automated reader with pages for one word of the query only
+  // ("O-ring squeeze" gave the letter O). A result has to share at least two words with the query.
+  function matchesQuery(result, query) {
+    const terms = [...new Set((query.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(t => !STOP_WORDS.has(t)))];
+    const text = `${result.title} ${result.snippet} ${result.url}`.toLowerCase();
+    return terms.filter(t => text.includes(t)).length >= Math.min(2, terms.length);
+  }
+
+  // The page reader blocks all of Bing for a while when others overload it (403), so Google's public news feed
+  // is the backup. "top 3 maker news today December 22 2026" -> "maker news": it finds nothing for long queries.
+  const NEWS_FILLER = /\b(top|latest|recent|newest|today'?s?|this|week|stories|story|\d+|jan(?:uary)?|feb(?:ruary)?|march|april|june|july|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/gi;
+  const plainNewsQuery = q => q.replace(NEWS_FILLER, ' ').replace(/[^\p{L}\p{N}' -]+/gu, ' ').replace(/\s+/g, ' ').trim() || q;
+  const newsFeed = q => 'https://news.google.com/rss/search?q=' + encodeURIComponent(plainNewsQuery(q)) + encodeURIComponent(' when:7d');
+
+  // The feed gives title, source and date; its links open the article for a person but not for the reader.
+  function parseNewsFeed(md) {
+    return md.split(/^### (?=\[)/m).slice(1).map(item => {
+      const m = item.match(/^\[(.+)\]\((https:\/\/news\.google\.com\/rss\/articles\/[^\s)]+)\)/);
+      const date = item.match(/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/);
+      return m && { title: m[1], url: m[2], snippet: `Headline only, the article was not read.${date ? ' Published ' + date[0] + '.' : ''}`, headlineOnly: true };
+    }).filter(Boolean).slice(0, 6);
+  }
+
+  async function webSearch(query, signal, about = '') {
+    const isNews = NEWS_WORDS.test(query + ' ' + about);
+    for (const engine of isNews ? [newsEngine, newsFeed, ...SEARCH_ENGINES] : SEARCH_ENGINES) {
       try {
         const res = await fetch('https://r.jina.ai/' + engine(query), { signal, headers: { 'X-Return-Format': 'markdown' } });
         if (!res.ok) continue;
-        const results = parseSearchMarkdown(await res.text());
+        const page = await res.text();
+        const results = engine === newsEngine ? parseSearchMarkdown(newsAgeBelowTitle(page))
+          : engine === newsFeed ? parseNewsFeed(page)
+          : parseSearchMarkdown(page).filter(result => matchesQuery(result, query));
         if (results.length >= 2) return results;
       } catch (err) {
         if (err.name === 'AbortError') throw err;
@@ -815,7 +944,7 @@
       title: r.title,
       url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(r.title.replace(/ /g, '_')),
       snippet: r.snippet.replace(/<[^>]+>/g, '')
-    }));
+    })).filter(result => matchesQuery(result, query));
   }
 
   async function readUrl(url, signal, maxChars = 40000) {
@@ -1116,10 +1245,16 @@
       });
       query = query.replace(/["\n]/g, ' ').trim().slice(0, 120) || step.task.slice(0, 100);
       botEvent(run, bot, 'tool', 'Searching: ' + query, 'web_search');
-      const results = await webSearch(query, signal);
+      // The step's wording can lose the word "news"; with one research step the goal decides too.
+      const onlyResearch = run.steps.filter(s => s.bot === 'explore').length === 1;
+      const results = await webSearch(query, signal, step.task + (onlyResearch ? ' ' + run.goal : ''));
       // 2) Read the top pages
       const sources = [];
       for (const r of results.slice(0, 3)) {
+        if (r.headlineOnly) {
+          sources.push({ ...r, text: r.snippet });
+          continue;
+        }
         botEvent(run, bot, 'tool', 'Reading ' + r.title, 'read_url');
         try {
           const raw = await readUrl(r.url, signal);
@@ -1342,7 +1477,7 @@
           step.finishedAt = Date.now();
           botEvent(run, step.bot, 'error', err.message);
           // Provider/auth errors stop the run; tool errors let the team continue.
-          if (/AI provider error|API key/.test(err.message)) throw err;
+          if (/AI provider error|API key|allowance is used up/.test(err.message)) throw err;
         }
         changed(run);
       }
