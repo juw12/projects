@@ -1607,64 +1607,81 @@ test("indodax in real money: the heads-up reaches Telegram before a buy, on requ
   assert.deepEqual((await storage().get("indodax")).stopTold, {});
 });
 
-// ---------------------------------------------------------------- the slower rule on practice money
+// ---------------------------------------------------------------- the other rules on practice money
 
 const RUPIAH = ["https://api.coingecko.com/", () => reply({ tether: { idr: 16000 } })];
-const dailyCalls = (fetch) => fetch.calls.filter((entry) => entry.url.startsWith("https://data-api.binance.vision/") && entry.url.includes("interval=1d")).length;
+const candleCalls = (fetch, interval) => fetch.calls.filter((entry) => entry.url.startsWith(`https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=${interval}`)).length;
 
-test("slower rule: it runs once a day next to the rules that trade, and is never a signal or a message", async () => {
-  const { call, pair, round, say, now, sent, storage, fetch } = await harness({ routes: [RUPIAH] });
+test("practice rules: they run next to the rules that trade, and are never a signal or a message", async () => {
+  const { call, pair, round, now, scene, sent, storage, fetch } = await harness({ routes: [RUPIAH] });
   const { bridgeKey } = (await call("POST", "/v1/indodax/setup", INDODAX_SETUP)).body;
   const signals = async () => (await call("GET", "/v1/indodax/signals", { headers: { "X-Indodax-Key": bridgeKey } })).body;
   await pair();
   assert.equal((await call("GET", "/v1/status")).body.slow, null, "nothing before the first round");
   assert.match(await round(), /Bought BTC/);
 
-  // The first round starts both pots and judges the last finished day.
+  // The first round starts the three pots and judges the last finished day and candle.
   const first = await storage().get("slow");
   assert.equal(first.startedAt, now());
   assert.equal(first.judged, Date.UTC(2026, 0, 15));
   assert.equal(first.rule.wanted, 1, "a calm climb");
-  assert.deepEqual([first.slow.trades.length, first.live.trades.length], [1, 1], "both pots bought");
+  assert.deepEqual([first.slow, first.live, first.noTrail].map((pot) => pot.trades.length), [1, 1, 1], "all three pots bought");
   assert.equal(first.price, (await storage().get("state")).marks.BTCUSDT.price * 16000, "in rupiah");
-  assert.deepEqual((await call("GET", "/v1/status")).body.slow, { startedAt: now(), judgedAt: Date.UTC(2026, 0, 15), holding: true, trades: 1 });
+  assert.deepEqual((await call("GET", "/v1/status")).body.slow, {
+    startedAt: now(),
+    judgedAt: Date.UTC(2026, 0, 15),
+    holding: true,
+    trades: 1,
+    endedAt: null,
+    noTrail: { startedAt: now(), judgedAt: Date.UTC(2026, 0, 15, 4), holding: true, trades: 1 },
+  });
 
-  // Every round follows the price; the daily prices are asked for once a day.
-  assert.equal(dailyCalls(fetch), 1);
+  // Every round follows the price. The daily prices are asked for once a day, and the four-hour ones
+  // once more than the agent does itself, only when a candle has closed.
+  assert.deepEqual([candleCalls(fetch, "1d"), candleCalls(fetch, "4h")], [1, 2]);
   now.advance(TICK_MS);
   await round();
   assert.equal((await storage().get("slow")).at, now());
-  assert.equal(dailyCalls(fetch), 1);
+  assert.deepEqual([candleCalls(fetch, "1d"), candleCalls(fetch, "4h")], [1, 3]);
   now.advance(24 * 60 * 60 * 1000);
   await round();
-  assert.equal((await storage().get("slow")).judged, Date.UTC(2026, 0, 16));
-  assert.equal(dailyCalls(fetch), 2);
+  const nextDay = await storage().get("slow");
+  assert.deepEqual([nextDay.judged, nextDay.noTrail.judged], [Date.UTC(2026, 0, 16), Date.UTC(2026, 0, 16, 4)]);
+  assert.deepEqual([candleCalls(fetch, "1d"), candleCalls(fetch, "4h")], [2, 5]);
 
   // The sender is told what the practice account holds and nothing else, also when the pots differ.
+  // A fall of 6% is under the trailing stop and above the sender's own stop.
   assert.deepEqual((await signals()).wanted.map((item) => item.symbol), ["BTCUSDT"]);
-  await say("/sell BTC");
+  scene.BTCUSDT.drop = 0.06;
   now.advance(TICK_MS);
-  await round();
+  assert.match(await round(), /stop hit/);
   const apart = await storage().get("slow");
   assert.ok(apart.slow.btc > 0, "the slower rule still holds its pretend Bitcoin");
   assert.equal(apart.live.btc, 0, "the pot with the rules that trade sold with them");
+  assert.ok(apart.noTrail.btc > 0, "the same rules without the trailing stop still hold");
   const told = await signals();
   assert.deepEqual(told.wanted, [], "and the sender is not told to hold any");
   assert.deepEqual(Object.keys(told).sort(), ["at", "fresh", "lastRoundAt", "ok", "paused", "wanted"]);
-  assert.equal(/slower rule/i.test(JSON.stringify(sent)), false, "no message is about it");
+  assert.equal(/slower rule|three rules|without the trailing/i.test(JSON.stringify(sent)), false, "no message is about them");
+
+  // The day the slower rule crossed its stop line is in the status too.
+  apart.slow.ended = { at: now(), why: "dip" };
+  await storage().put("slow", apart);
+  assert.equal((await call("GET", "/v1/status")).body.slow.endedAt, now());
 });
 
-test("slower rule: without a rupiah rate it waits, and daily prices that cannot be read stop nothing", async () => {
+test("practice rules: without a rupiah rate they wait, and daily prices that cannot be read stop nothing", async () => {
   const without = await harness();
   await without.pair();
   await without.round();
   assert.equal(await without.storage().get("slow"), undefined, "no rate, no guessed rupiah");
 
   let broken = true;
+  let late = 0;
   let clock = null;
   const daily = [
     "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1d",
-    () => (broken ? reply({ msg: "busy" }, { status: 503 }) : reply(binanceRows(makeCandles({ now: clock(), timeframeMs: TIMEFRAMES["1d"].ms, count: 110, trend: "down" })))),
+    () => (broken ? reply({ msg: "busy" }, { status: 503 }) : reply(binanceRows(makeCandles({ now: clock() - late, timeframeMs: TIMEFRAMES["1d"].ms, count: 110, trend: "down" })))),
   ];
   const { call, pair, round, now, storage } = await harness({ routes: [RUPIAH, daily] });
   clock = now;
@@ -1672,12 +1689,19 @@ test("slower rule: without a rupiah rate it waits, and daily prices that cannot 
   assert.match(await round(), /Bought BTC/, "the round itself is not touched");
   const waiting = await storage().get("slow");
   assert.deepEqual([waiting.judged, waiting.rule, waiting.slow.trades.length], [0, null, 0]);
-  assert.equal(waiting.live.trades.length, 1, "the other pot does not wait for it");
+  assert.deepEqual([waiting.live.trades.length, waiting.noTrail.trades.length], [1, 1], "the other pots do not wait for it");
   const status = (await call("GET", "/v1/status")).body;
   assert.equal(status.running, true, "the next round is set");
-  assert.deepEqual(status.slow, { startedAt: now(), judgedAt: null, holding: false, trades: 0 });
+  assert.deepEqual([status.slow.judgedAt, status.slow.noTrail.judgedAt], [null, Date.UTC(2026, 0, 15, 4)]);
 
+  // Prices that end two days ago miss the day that has just closed: that is no answer either.
   broken = false;
+  late = 2 * TIMEFRAMES["1d"].ms;
+  now.advance(TICK_MS);
+  await round();
+  assert.equal((await storage().get("slow")).judged, 0);
+
+  late = 0;
   now.advance(TICK_MS);
   await round();
   const read = await storage().get("slow");
@@ -1685,7 +1709,54 @@ test("slower rule: without a rupiah rate it waits, and daily prices that cannot 
   assert.deepEqual([read.rule.wanted, read.slow.trades.length], [0, 0], "a falling price: it stays in rupiah");
 });
 
-test("slower rule: the phone page, its copy and the desktop app show the two pots; Telegram does not", async () => {
+test("practice rules: candles that cannot be read stop neither the round nor the slower rule", async () => {
+  // In a round the agent reads the four-hour candles first and these rules after it.
+  let clock = null;
+  let left = 1; // the reads that still work
+  const candles = [
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=4h",
+    () => (left-- > 0 ? reply(binanceRows(makeCandles({ now: clock(), timeframeMs: TIMEFRAMES["4h"].ms, count: 300, trend: "up" }))) : reply({ msg: "busy" }, { status: 503 })),
+  ];
+  const { call, pair, round, now, storage } = await harness({ routes: [RUPIAH, candles] });
+  clock = now;
+  await pair();
+  assert.match(await round(), /Bought BTC/, "the round itself is not touched");
+  const waiting = await storage().get("slow");
+  assert.deepEqual([waiting.noTrail.judged, waiting.noTrail.trades.length], [0, 0]);
+  assert.deepEqual([waiting.judged, waiting.slow.trades.length, waiting.live.trades.length], [Date.UTC(2026, 0, 15), 1, 1], "the other two went on");
+  assert.equal((await call("GET", "/v1/status")).body.slow.noTrail.judgedAt, null);
+
+  left = 2;
+  now.advance(TICK_MS);
+  await round();
+  const { noTrail } = await storage().get("slow");
+  assert.deepEqual([noTrail.judged, noTrail.trades.length], [Date.UTC(2026, 0, 15, 4), 1], "the next round asked again");
+});
+
+test("practice rules: a record from before the pot without the trailing stop goes on, and that pot starts next to it", async () => {
+  const { call, pair, round, now, storage } = await harness({ routes: [RUPIAH] });
+  await pair();
+  await round();
+  const old = await storage().get("slow");
+  delete old.noTrail;
+  for (const pot of [old.slow, old.live]) {
+    delete pot.startedAt;
+    delete pot.peakAt;
+  }
+  await storage().put("slow", old);
+  now.advance(TICK_MS);
+  const { slow } = (await call("GET", "/v1/status")).body;
+  assert.deepEqual([slow.startedAt, slow.trades, slow.noTrail], [old.startedAt, 1, { startedAt: now(), judgedAt: null, holding: false, trades: 0 }]);
+  assert.deepEqual(await storage().get("slow"), old, "looking changes nothing");
+
+  await round();
+  const record = await storage().get("slow");
+  assert.deepEqual([record.slow.trades, record.live.trades], [old.slow.trades, old.live.trades], "the older pots go on as they were");
+  assert.deepEqual([record.startedAt, record.slow.startedAt, record.live.startedAt], [old.startedAt, old.startedAt, old.startedAt]);
+  assert.deepEqual([record.noTrail.startedAt, record.noTrail.judged, record.noTrail.trades.length], [now(), Date.UTC(2026, 0, 15, 4), 1]);
+});
+
+test("practice rules: the phone page, its copy and the desktop app show the three pots; Telegram does not", async () => {
   const { call, page, pair, round, say } = await harness({ routes: [RUPIAH] });
   await pair();
   await round();
@@ -1695,9 +1766,9 @@ test("slower rule: the phone page, its copy and the desktop app show the two pot
   assert.equal((await call("POST", "/v1/indodax/report", { headers: key, body: real })).status, 200);
 
   const link = (await say("/phone")).match(/\/v1\/indodax\/phone\?k=[A-Za-z0-9_-]+/)[0];
-  const card = /Slower rule on practice money[\s\S]*Two pretend pots of Rp1\.000\.000[\s\S]*Slower rule: [\s\S]*all in Bitcoin · 1 buy, 0 sales[\s\S]*The rules that trade now: /;
+  const card = /Three rules on practice money[\s\S]*Three pretend pots of Rp1\.000\.000[\s\S]*Slower rule: [\s\S]*all in Bitcoin · 1 buy, 0 sales[\s\S]*The rules that trade now: [\s\S]*The same without the trailing stop: [\s\S]*all in Bitcoin · 1 buy, 0 sales[\s\S]*Its stop line: /;
   assert.match((await page(link)).text, card);
   assert.match((await call("GET", "/v1/indodax/phone-copy", { headers: key })).body.page, card);
   assert.match((await call("GET", "/v1/indodax/view", { headers: key })).body.text, card);
-  for (const question of ["/report", "/status", "/plan", "/learn"]) assert.equal(/slower rule|pretend/i.test(await say(question)), false, question);
+  for (const question of ["/report", "/status", "/plan", "/learn"]) assert.equal(/slower rule|three rules|pretend/i.test(await say(question)), false, question);
 });

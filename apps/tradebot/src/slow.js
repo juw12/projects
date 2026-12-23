@@ -1,14 +1,22 @@
-// The slower daily rule on practice money, next to the rules that trade the real money.
+// Two other rules on practice money, next to the rules that trade the real money.
 //
-// The rule looks at Bitcoin once a day. Above the average price of the last 100 days it holds
+// The slower rule looks at Bitcoin once a day. Above the average price of the last 100 days it holds
 // Bitcoin, under it only rupiah, and the more the price swings the smaller the part it holds. On
-// past prices it fell less far than the rules that trade (README has the numbers). Whether that
-// holds on days nobody has seen yet is what this file measures, with pretend money.
+// past prices it fell less far than the rules that trade (README has the numbers).
 //
-// Two pots start at the same moment with the same rupiah and pay the same costs:
-//   slow   the slower daily rule
-//   live   the rules that trade, moved the way the sender moves its copy: it buys when the practice
-//          account buys Bitcoin, sells when that account sells, and sells at the sender's own stop
+// The other one is the rules that trade without their trailing stop, the stop that climbs with the
+// price: they sell when the trend is over. On past prices they earned more.
+//
+// Whether that holds on days nobody has seen yet is what this file measures, with pretend money.
+// Three pots with the same rupiah pay the same costs:
+//   slow     the slower daily rule
+//   live     the rules that trade, moved the way the sender moves its copy: it buys when the practice
+//            account buys Bitcoin, sells when that account sells, and sells at the sender's own stop
+//   noTrail  the same without the trailing stop. The practice account does not run those rules, so
+//            this pot also keeps what they hold
+//
+// The slower rule has a stop line: when its pot is far under its top, or has made no new top for
+// years, the rule no longer works. It then sells everything and never buys again by itself.
 //
 // The practice account is only read here. The pots have a record of their own (storage key "slow"),
 // so nothing in this file can become a signal for the sender, an order or a message.
@@ -18,9 +26,15 @@
 //   at, price               the last look, and the price then
 //   judged                  the daily close (00:00 UTC, 07:00 WIB) the slower rule looked at last
 //   rule                    what it saw there: { wanted, close, average, swing }, prices in USDT
-//   slow, live              the pots: { cash, btc, peak, dip, trades }; live also has { signal, paid }
+//   slow, live, noTrail     the pots: { startedAt, cash, btc, peak, peakAt, dip, trades }
+//                           slow also has ended: { at, why }, once it has crossed its stop line
+//                           live and noTrail also have { signal, paid }: the buy copied last
+//                           noTrail also has { judged, position, lastExit }: the candle close its
+//                           rules looked at last, what they hold, and when they last sold
 // }
 // Every amount and every price is in rupiah, except the two in `rule`.
+
+import { decideAt } from "./strategy.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,10 +48,12 @@ export const SLOW = {
   buyCost: 0.003111, // Indodax's 0.2111% on a buy, and a price 0.1% worse than the one shown
   sellCost: 0.005211, // 0.4211% on a sale, tax included, and the same worse price
   stopPercent: 8, // the sender's own stop, under what was paid
+  endDip: 0.4, // the stop line of the slower rule: its pot this far under its top ...
+  endWait: 3 * 365 * DAY_MS, // ... or this long without a new one
 };
 
-// The last daily close at `now`: days end at 00:00 UTC.
-export const lastClose = (now) => Math.floor(now / DAY_MS) * DAY_MS;
+// The last time a candle of this length closed at `now`. Days end at 00:00 UTC.
+export const lastClose = (now, length = DAY_MS) => Math.floor(now / length) * length;
 
 const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
@@ -57,7 +73,9 @@ export function judge(closes) {
 
 // ---------------------------------------------------------------- a pot
 
-const newPot = () => ({ cash: SLOW.start, btc: 0, peak: SLOW.start, dip: 0, trades: [] });
+const newPot = (now) => ({ startedAt: now, cash: SLOW.start, btc: 0, peak: SLOW.start, peakAt: now, dip: 0, trades: [] });
+const copyPot = (now) => ({ ...newPot(now), signal: 0, paid: 0 });
+const noTrailPot = (now) => ({ ...copyPot(now), judged: 0, position: null, lastExit: 0 });
 
 // What a pot would give in rupiah if its Bitcoin were sold at this price.
 export const potWorth = (pot, price) => pot.cash + pot.btc * price * (1 - SLOW.sellCost);
@@ -91,22 +109,13 @@ export function rebalance(pot, wanted, price, now) {
   }
 }
 
-// ---------------------------------------------------------------- the record
-
-export function startSlow(price, now) {
-  return { startedAt: now, startPrice: price, at: now, price, judged: 0, rule: null, slow: newPot(), live: { ...newPot(), signal: 0, paid: 0 } };
-}
-
-// Every round: the new price, and the pot with the rules that trade. `position` is the practice
-// account's Bitcoin, or null. Like the sender it buys once for each new buy, and a buy from before
-// the pots started is not joined.
-export function follow(record, position, price, now) {
-  const pot = record.live;
-  record.at = now;
-  record.price = price;
+// Move a pot the way the sender moves its copy: it buys once for each new buy, with all it has, and
+// sells when the position is gone or at the sender's own stop. A buy from before the pot started is
+// not joined. `position` is what the rules hold ({ openedAt }), or null.
+function copy(pot, position, price, now) {
   if (pot.btc > 0) {
     if (!position || price <= pot.paid * (1 - SLOW.stopPercent / 100)) sell(pot, pot.btc, price, now);
-  } else if (position && position.openedAt >= record.startedAt && position.openedAt !== pot.signal) {
+  } else if (position && position.openedAt >= pot.startedAt && position.openedAt !== pot.signal) {
     const spent = pot.cash;
     buy(pot, spent, price, now);
     pot.signal = position.openedAt;
@@ -114,17 +123,71 @@ export function follow(record, position, price, now) {
   }
 }
 
-// Once a day: the slower rule looks at the finished days and its pot follows. How far each pot is
-// under its best day is noted here too, once a day, as in the test on past prices.
+// ---------------------------------------------------------------- the record
+
+export function startSlow(price, now) {
+  return { startedAt: now, startPrice: price, at: now, price, judged: 0, rule: null, slow: newPot(now), live: copyPot(now), noTrail: noTrailPot(now) };
+}
+
+// A record from before 23 December 2026 has no pot without the trailing stop: that one starts now.
+// Its other two pots started with the record, and have made no new top since.
+export function complete(record, now) {
+  if (record.noTrail) return record;
+  for (const pot of [record.slow, record.live]) Object.assign(pot, { startedAt: record.startedAt, peakAt: record.startedAt });
+  record.noTrail = noTrailPot(now);
+  return record;
+}
+
+// Every round: the new price, and the two pots that copy. `position` is the practice account's
+// Bitcoin, or null.
+export function follow(record, position, price, now) {
+  record.at = now;
+  record.price = price;
+  copy(record.live, position, price, now);
+  copy(record.noTrail, record.noTrail.position, price, now);
+}
+
+// Once per finished candle: the rules that trade judge it for the pot without the trailing stop.
+// `view` is what the practice account sees (look in agent.js) and `length` its candle. The answer
+// also says where the trailing stop belongs, and leaving that out is the whole difference.
+export function judgeCandle(record, view, length, now) {
+  const pot = record.noTrail;
+  const { action } = decideAt(view.series, view.closed.length - 1, {
+    position: pot.position,
+    barsSinceExit: pot.lastExit ? Math.floor((now - pot.lastExit) / length) : null,
+  });
+  if (action === "buy") pot.position = { openedAt: now };
+  if (action === "sell") Object.assign(pot, { position: null, lastExit: now });
+  pot.judged = lastClose(now, length);
+  copy(pot, pot.position, record.price, now);
+}
+
+// Has the slower rule crossed its stop line? "dip" when its pot is too far under its top, "wait" when
+// it has made no new one for too long, "" while it is fine.
+function crossed(pot, price, now) {
+  const worth = potWorth(pot, price);
+  if (worth > pot.peak) return "";
+  if (worth <= pot.peak * (1 - SLOW.endDip)) return "dip";
+  return now - pot.peakAt >= SLOW.endWait ? "wait" : "";
+}
+
+// Once a day: the slower rule looks at the finished days and its pot follows, until it crosses its
+// stop line. How far each pot is under its best day is noted here too, once a day, as in the test on
+// past prices.
 export function judgeDay(record, closes, now) {
   const rule = judge(closes);
   if (!rule) throw new Error(`the slower rule needs ${SLOW.average} finished days, not ${closes.length}`);
-  rebalance(record.slow, rule.wanted, record.price, now);
+  const { slow } = record;
+  if (!slow.ended) {
+    const why = crossed(slow, record.price, now);
+    if (why) slow.ended = { at: now, why };
+    rebalance(slow, why ? 0 : rule.wanted, record.price, now);
+  }
   record.rule = rule;
   record.judged = lastClose(now);
-  for (const pot of [record.slow, record.live]) {
+  for (const pot of [slow, record.live, record.noTrail]) {
     const worth = potWorth(pot, record.price);
-    pot.peak = Math.max(pot.peak, worth);
+    if (worth > pot.peak) Object.assign(pot, { peak: worth, peakAt: now });
     pot.dip = Math.min(pot.dip, worth / pot.peak - 1);
   }
 }

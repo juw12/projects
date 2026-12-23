@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { cleanReport, fullReport, phonePage } from "../src/indodax.js";
 import { useRate } from "../src/render.js";
-import { SLOW, follow, judge, judgeDay, lastClose, potShare, potWorth, rebalance, startSlow } from "../src/slow.js";
+import { SLOW, complete, follow, judge, judgeCandle, judgeDay, lastClose, potShare, potWorth, rebalance, startSlow } from "../src/slow.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 11, 22, 9, 50); // 22 Dec 2026, 16:50 WIB
@@ -82,6 +82,86 @@ test("the pot with the rules that trade moves as the sender does: once per new b
   assert.deepEqual([record.at, record.price], [NOW + 8 * DAY, 1e9]);
 });
 
+// What the rules that trade see at a finished candle. With these numbers all their checks pass.
+const FOUR_HOURS = 4 * 60 * 60 * 1000;
+const seen = ({ close = 110, fast = 105, slow = 100, regime = 90, rsi = 60, atr = 1 } = {}) => ({
+  closed: [{}],
+  series: { closes: [close], fast: [fast], slow: [slow], regime: [regime], rsi: [rsi], atr: [atr] },
+});
+
+test("the pot without the trailing stop buys with the rules that trade and holds until their trend is over", () => {
+  const record = startSlow(1e9, NOW);
+  const { live, noTrail } = record;
+  let at = NOW;
+  const round = (view, price, position = null) => {
+    follow(record, position, price, at);
+    judgeCandle(record, seen(view), FOUR_HOURS, at);
+    at += FOUR_HOURS;
+  };
+  round({}, 1e9, { openedAt: NOW });
+  assert.equal(noTrail.btc > 0 && noTrail.cash === 0, true, "all checks pass: all in");
+  assert.deepEqual(noTrail.trades, live.trades, "the same buy as the rules that trade");
+  assert.equal(noTrail.judged, Date.UTC(2026, 11, 22, 8), "the candle that closed at 15:00 WIB");
+
+  // Four ATRs under the close of 110 is 106. At 105 the practice account has sold at that stop.
+  round({ close: 105 }, 0.955e9);
+  assert.equal(live.btc, 0, "the rules that trade are out");
+  assert.ok(noTrail.btc > 0, "without the trailing stop it is still in: the trend goes on");
+  const sold = at;
+  round({ close: 89 }, 0.93e9);
+  assert.equal(noTrail.btc, 0, "under the long average: the rules themselves sell");
+  assert.equal(noTrail.lastExit, sold);
+
+  // The same wait as in the practice account before the next buy, and the other way out: momentum.
+  for (let candle = 1; candle < 6; candle++) round({}, 1e9);
+  assert.equal(noTrail.btc, 0, "five candles after the sale: still waiting");
+  round({}, 1e9);
+  assert.ok(noTrail.btc > 0, "six candles after it: the next buy");
+  round({ fast: 99 }, 1.05e9);
+  assert.equal(noTrail.btc, 0, "momentum turned down: sold");
+  assert.deepEqual(noTrail.trades.map((trade) => trade.side), ["buy", "sell", "buy", "sell"]);
+  assert.equal(live.trades.length, 2, "and the pot with the rules that trade never followed it");
+});
+
+test("the pot without the trailing stop keeps the sender's own stop, and that buy is then over", () => {
+  const record = startSlow(1e9, NOW);
+  const { noTrail } = record;
+  follow(record, null, 1e9, NOW);
+  judgeCandle(record, seen(), FOUR_HOURS, NOW);
+  follow(record, null, 0.93e9, NOW + 5 * 60 * 1000);
+  assert.ok(noTrail.btc > 0, "7% down: still held");
+  follow(record, null, 0.92e9, NOW + 10 * 60 * 1000);
+  assert.equal(noTrail.btc, 0, "8% under the price paid, in the middle of a candle");
+
+  let at = NOW + FOUR_HOURS;
+  const next = (view) => {
+    follow(record, null, 1e9, at);
+    judgeCandle(record, seen(view), FOUR_HOURS, at);
+    at += FOUR_HOURS;
+  };
+  next({});
+  assert.equal(noTrail.btc, 0, "the rules still hold that buy: it is not made twice");
+  next({ fast: 99 });
+  for (let candle = 0; candle < 6; candle++) next({});
+  assert.ok(noTrail.btc > 0, "their next buy is made again");
+  assert.deepEqual(noTrail.trades.map((trade) => trade.side), ["buy", "sell", "buy"]);
+});
+
+test("a record from before the pot without the trailing stop gets one that starts now", () => {
+  const pot = { cash: 1000000, btc: 0, peak: 1000000, dip: 0, trades: [] };
+  const started = NOW - DAY;
+  const old = { startedAt: started, startPrice: 830000000, at: NOW - 1, price: 1e9, judged: lastClose(NOW), rule: null, slow: { ...pot, trades: [] }, live: { ...pot, trades: [], signal: 0, paid: 0 } };
+  const record = complete(old, NOW);
+  assert.deepEqual([record.slow.startedAt, record.slow.peakAt, record.live.startedAt, record.noTrail.startedAt], [started, started, started, NOW]);
+  assert.deepEqual(record.noTrail, startSlow(1e9, NOW).noTrail, "the same as a new one");
+  assert.deepEqual(complete(structuredClone(record), NOW + DAY), record, "done once");
+
+  // A buy the older pot may still copy is from before the new pot: that one buys only its own.
+  follow(record, { openedAt: NOW - 60000 }, 1e9, NOW);
+  judgeCandle(record, seen({ rsi: 80 }), FOUR_HOURS, NOW);
+  assert.deepEqual([record.live.trades.length, record.noTrail.trades.length], [1, 0]);
+});
+
 test("slower rule: once a day it is noted, its pot follows, and each pot keeps its deepest dip", () => {
   const record = startSlow(1e9, NOW);
   assert.throws(() => judgeDay(record, closes(60, 0.01, -0.006), NOW), /needs 100 finished days, not 60/);
@@ -101,6 +181,50 @@ test("slower rule: once a day it is noted, its pot follows, and each pot keeps i
   judgeDay(record, closes(120, 0.01, -0.006), NOW + 2 * DAY);
   near(record.slow.dip, 0.8 * (1 - 0.003111) * (1 - 0.005211) - 1, 1e-9);
   assert.ok(record.slow.peak > 1900000);
+  assert.deepEqual([record.slow.peakAt, record.live.peakAt, record.noTrail.peakAt], [NOW + 2 * DAY, NOW, NOW], "the day of each pot's last top");
+});
+
+test("slower rule: 40% under its top, or three years without a new one, it sells everything and does not start again", () => {
+  const climb = closes(120, 0.01, -0.006);
+  const wants = judge(climb).wanted;
+  assert.equal(wants, 1, "the rule itself goes on wanting Bitcoin");
+  // A pot that bought at 1e9 and is at its top at 2e9.
+  const atTop = () => {
+    const record = startSlow(1e9, NOW);
+    judgeDay(record, climb, NOW);
+    follow(record, null, 2e9, NOW + DAY);
+    judgeDay(record, climb, NOW + DAY);
+    return record;
+  };
+  const day = (record, price, days) => {
+    follow(record, null, price, NOW + days * DAY);
+    judgeDay(record, climb, NOW + days * DAY);
+  };
+
+  const fallen = atTop();
+  day(fallen, 1.21e9, 2);
+  assert.equal(fallen.slow.ended, undefined, "39.5% under the top: it goes on");
+  assert.ok(fallen.slow.btc > 0);
+  day(fallen, 1.2e9, 3);
+  assert.deepEqual(fallen.slow.ended, { at: NOW + 3 * DAY, why: "dip" });
+  assert.equal(fallen.slow.btc, 0, "all sold, whatever the rule wants");
+  const { cash } = fallen.slow;
+  day(fallen, 5e9, 4);
+  assert.deepEqual([fallen.slow.btc, fallen.slow.cash, fallen.slow.trades.length], [0, cash, 2], "never bought again");
+  assert.deepEqual(fallen.slow.ended, { at: NOW + 3 * DAY, why: "dip" }, "and the day it ended stays");
+  assert.equal(fallen.rule.wanted, 1);
+
+  const waited = atTop();
+  day(waited, 1.9e9, 3 * 365);
+  assert.equal(waited.slow.ended, undefined, "a day less than three years after its top");
+  day(waited, 1.9e9, 3 * 365 + 1);
+  assert.deepEqual(waited.slow.ended, { at: NOW + (3 * 365 + 1) * DAY, why: "wait" });
+  assert.equal(waited.slow.btc, 0);
+
+  const late = atTop();
+  day(late, 2.1e9, 3 * 365 + 1);
+  assert.equal(late.slow.ended, undefined, "a new top on that very day: it goes on");
+  assert.equal(late.slow.peakAt, NOW + (3 * 365 + 1) * DAY);
 });
 
 // ---------------------------------------------------------------- the card on the report pages
@@ -109,19 +233,20 @@ const REPORT = { mode: "real", keys: true, checked: true, orderIdr: 30000, maxOp
 const cardOf = (slow) => {
   const view = { configured: true, report: cleanReport(REPORT), at: NOW - 20000, now: NOW, paused: false, slow };
   const { html } = fullReport(view);
-  return { block: html.split("\n\n").find((part) => part.startsWith("<b>Slower rule")) || "", page: phonePage(html, NOW, view) };
+  return { block: html.split("\n\n").find((part) => part.startsWith("<b>Three rules")) || "", page: phonePage(html, NOW, view) };
 };
 
-test("slower rule: the card says it is practice, shows both pots and what the rule sees", () => {
+test("the card says it is practice, shows the three pots and what the slower rule sees", () => {
   useRate(18000);
   const record = startSlow(830000000, NOW);
   const fresh = cardOf(record).block;
-  assert.match(fresh, /^<b>Slower rule on practice money<\/b> \(since 22 Dec\)\n/);
-  assert.match(fresh, /Two pretend pots of Rp1\.000\.000 each, side by side\. Nothing here is bought at Indodax/);
-  assert.match(fresh, /• Slower rule: <b>Rp1\.000\.000<\/b> \(0\.0%\) · all in rupiah · no trade yet\n/);
-  assert.match(fresh, /• The rules that trade now: <b>Rp1\.000\.000<\/b> \(0\.0%\) · all in rupiah · no trade yet\n/);
+  assert.match(fresh, /^<b>Three rules on practice money<\/b> \(since 22 Dec\)\n/);
+  assert.match(fresh, /Three pretend pots of Rp1\.000\.000 each, side by side\. Nothing here is bought at Indodax/);
+  for (const name of ["Slower rule", "The rules that trade now", "The same without the trailing stop"]) {
+    assert.ok(fresh.includes(`\n• ${name}: <b>Rp1.000.000</b> (0.0%) · all in rupiah · no trade yet\n`), name);
+  }
   assert.match(fresh, /• Bitcoin itself: 0\.0% \(price of 22 Dec 16:50 WIB\)\n/);
-  assert.match(fresh, /has not read its daily prices yet\. It tries again every 5 minutes\.$/);
+  assert.match(fresh, /has not read its daily prices yet\. It tries again every 5 minutes\.\n→ [^\n]+compare the three after some months\.$/);
 
   // The numbers of 22 December 2026: 36% under the average.
   record.rule = { wanted: 0, close: 45047.52, average: 70493.8, swing: 0.82 };
@@ -130,15 +255,26 @@ test("slower rule: the card says it is practice, shows both pots and what the ru
 
   // In Bitcoin with a part of the pot, after a buy, a sale and a fall.
   record.rule = { wanted: 0.37, close: 72000, average: 71900, swing: 0.81 };
-  record.slow = { cash: 630000, btc: 370000 / 415000000, peak: 1200000, dip: -0.214, trades: [{ side: "buy" }, { side: "sell" }, { side: "buy" }] };
+  Object.assign(record.slow, { cash: 630000, btc: 370000 / 415000000, peak: 1200000, peakAt: NOW - 40 * DAY, dip: -0.214, trades: [{ side: "buy" }, { side: "sell" }, { side: "buy" }] });
+  record.noTrail.startedAt = NOW + DAY;
   record.price = 415000000;
   const later = cardOf(record);
   assert.match(later.block, /• Slower rule: <b>Rp998\.072<\/b> \(-0\.2%\) · 37% in Bitcoin · 2 buys, 1 sale · deepest dip -21\.4%\n/);
+  assert.match(later.block, /• The same without the trailing stop \(since 23 Dec\): <b>/, "a pot that started later says so");
   assert.match(later.block, /• Bitcoin itself: -50\.0%/);
   assert.match(later.block, /says: <b>hold Bitcoin with about 37% of the pot<\/b>, the rest in rupiah\. The more the price swings, the smaller that part\. On 22 Dec 07:00 WIB Bitcoin was at [^,]+, less than 1% above its average/);
-  assert.match(later.page, /<section><h2>Slower rule on practice money <small>\(since 22 Dec\)<\/small><\/h2><p>Two pretend pots/, "a card of its own on the page");
-  assert.match(later.page, /<p class="note">→ It looks once a day, just after 07:00 WIB/);
+  assert.match(later.block, /Its stop line: it ends for good when its pot is 40% under its top, or has made no new top for 3 years\. Now it is 17% under, and the last top was 40 days ago\.\n→ /);
+  assert.match(later.page, /<section><h2>Three rules on practice money <small>\(since 22 Dec\)<\/small><\/h2><p>Three pretend pots/, "a card of its own on the page");
+  assert.match(later.page, /<p class="note">→ The slower rule looks once a day, just after 07:00 WIB/);
   assert.match(later.page, /<span class="mode real">REAL MONEY<\/span>/, "and the page itself still says real money");
   assert.equal(cardOf(null).block, "", "no pots, no card");
+
+  // Past its stop line the card says when and why, and nothing about what the rule would want.
+  Object.assign(record.slow, { cash: 700000, btc: 0, ended: { at: NOW, why: "dip" } });
+  const ended = cardOf(record).block;
+  assert.match(ended, /The slower rule <b>ended<\/b> on 22 Dec: its pot was 40% under its top\. It sold all its Bitcoin and does not start again by itself\.\n→ /);
+  assert.equal(/The slower rule says|stop line/.test(ended), false);
+  record.slow.ended.why = "wait";
+  assert.match(cardOf(record).block, /on 22 Dec: its pot had made no new top for 3 years\. It sold/);
   useRate(null);
 });
