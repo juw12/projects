@@ -70,3 +70,7 @@ re:^(.+) couldn't answer, so the AI on this device answered\.$ || $1 tidak bisa 
 Chat with free AI right away, no sign-up. Everything stays in this browser, including the chats you already have. || Langsung chat dengan AI gratis, tanpa daftar. Semuanya tetap di browser ini, termasuk chat yang sudah kamu punya. || 无需注册即可立即与免费 AI 聊天。所有内容（包括已有的聊天）都只保存在此浏览器中。
 Choose your AI service, change the theme and back up your data. || Pilih layanan AI, ganti tema, dan cadangkan datamu. || 选择 AI 服务、更换主题并备份你的数据。
 Models, AI service and custom instructions || Model, layanan AI dan instruksi khusus || 模型、AI 服务和自定义指令
+
+# At a reply of a free AI that reads and writes only short texts: the chat was shortened, the answer stopped early
+read only part of this chat || hanya membaca sebagian chat ini || 只读了这段聊天的一部分
+Continue where you stopped || Lanjutkan dari bagian yang terhenti || 从你停下的地方继续

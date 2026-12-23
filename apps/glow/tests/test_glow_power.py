@@ -100,7 +100,7 @@ class PowerAndServiceTests(unittest.TestCase):
         mobile = json.loads((APP / "mobile" / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(mobile["version"], published)
         worker = (WEB / "chat" / "sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE_NAME = 'glowchat-v24';", worker)
+        self.assertIn("const CACHE_NAME = 'glowchat-v25';", worker)
 
 
 if __name__ == "__main__":
