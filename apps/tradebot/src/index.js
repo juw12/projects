@@ -40,9 +40,10 @@
 // While the sender is in real mode the owner hears about the real account only: the practice
 // account still runs (its signals are what the sender copies), but its messages stay off.
 //
-// Next to them two other rules run on pretend money (slow.js), to compare them with the rules that
-// trade: a slower daily one, and the same rules without their trailing stop. They have a record of
-// their own, send nothing, and only the report pages show them.
+// Next to them three other rules run on pretend money, to compare them with the rules that trade: a
+// slower daily one, the same rules without their trailing stop (slow.js), and one that follows the
+// three busiest coins instead of Bitcoin alone (coins.js). They have records of their own, send
+// nothing, and only the report pages show them.
 //
 // One Durable Object, the Trader, holds the bot's settings and the practice account. Its alarm
 // rings every 5 minutes: that is the agent's round. Everything it does happens one thing at a
@@ -59,6 +60,7 @@ import { createTokocrypto } from "./exchange.js";
 import { MAX_SPREAD_PERCENT, armedBy, drain, limitsOf, liveOf, marketBlock, missingFor, venueOf } from "./live.js";
 import { createLuno } from "./luno.js";
 import { COMMANDS, REAL_COMMANDS, handleUpdate, indodaxSymbols } from "./bot.js";
+import { COINS, busiest, followCoins, judgeCoins, monthOf, startCoins } from "./coins.js";
 import { refreshRate, rateOfState } from "./fx.js";
 import {
   backText as indodaxBack,
@@ -138,6 +140,9 @@ function needLast(closed, length, now) {
   const last = closed[closed.length - 1];
   if (!last || last.t + length !== lastClose(now, length)) throw new Error("the last finished candle is not there yet");
 }
+
+// What a market costs now: the last candle is still forming.
+const newest = (candles) => candles[candles.length - 1].c;
 
 // Everything is built by one function so the tests can hand in a pretend network and a pretend clock.
 export function createWorker(overrides) {
@@ -316,6 +321,7 @@ export function createWorker(overrides) {
         }
         await this.indodaxSilence(config); // after the alarm is set, so a failure here cannot stop the rounds
         await this.slowRound();
+        await this.coinsRound();
       });
     }
 
@@ -430,6 +436,91 @@ export function createWorker(overrides) {
       }
     }
 
+    // The record of the rule with three coins (coins.js), or null before its first round.
+    async coinsRecord() {
+      return (await this.storage.get("coins")) || null;
+    }
+
+    // The finished daily candles of these coins, and what each costs now. A coin the asked exchange
+    // does not have is left out when `missing` allows it.
+    async coinDays(coins, now, { source, missing = false } = {}) {
+      const days = {};
+      const prices = {};
+      for (const coin of coins) {
+        try {
+          const { candles } = await market.candles(coin + "USDT", "1d", COINS.average + 10, source);
+          const closed = closedCandles(candles, "1d", now);
+          needLast(closed, TIMEFRAMES["1d"].ms, now);
+          days[coin] = closed;
+          prices[coin] = newest(candles);
+        } catch (error) {
+          if (!missing || error.kind !== "unknown") throw error;
+        }
+      }
+      return { days, prices };
+    }
+
+    // The list of this month. How much is traded differs from one exchange to the next, so one is
+    // asked about every coin.
+    async busiestCoins(now) {
+      let problem = null;
+      for (const source of ["Gate", "MEXC"]) {
+        try {
+          const { days } = await this.coinDays(COINS.choice, now, { source, missing: true });
+          const list = busiest(days);
+          if (list.length === COINS.list) return list;
+          problem = new Error(`${source} has only ${list.length} of the coins`);
+        } catch (error) {
+          problem = error;
+        }
+      }
+      throw problem;
+    }
+
+    // One round for the rule with three coins, after the others. Between two days it needs a price
+    // only for what it holds; the daily candles are read once a day. What cannot be read is asked for
+    // again in the next round.
+    async coinsRound() {
+      try {
+        const state = await this.state();
+        const now = deps.now();
+        const rate = rateOfState(state);
+        if (!rate) return; // no rate, no guessed rupiah
+        const record = (await this.coinsRecord()) || startCoins(now);
+        const held = Object.keys(record.held);
+        if (held.length) {
+          const prices = {};
+          for (const coin of held) {
+            const mark = state.marks[coin + "USDT"];
+            try {
+              prices[coin] = mark && mark.price && now - mark.at < TICK_MS ? mark.price : newest((await market.candles(coin + "USDT", "15m", 2)).candles);
+            } catch (error) {
+              console.log(`price of ${coin} not read: ` + clip(errorText(error), 300));
+            }
+          }
+          followCoins(record, prices, rate, now);
+          await this.storage.put("coins", record);
+        }
+        if (record.judged === lastClose(now)) return;
+
+        if (record.month !== monthOf(now)) {
+          try {
+            record.list = await this.busiestCoins(now);
+            record.month = monthOf(now);
+          } catch (error) {
+            if (!record.list.length) throw error;
+            console.log("the list of coins stays as it was: " + clip(errorText(error), 300));
+          }
+        }
+        const { days, prices } = await this.coinDays([...new Set(["BTC", ...record.list])], now);
+        record.rate = rate;
+        judgeCoins(record, days, prices, now);
+        await this.storage.put("coins", record);
+      } catch (error) {
+        console.log("rule with three coins not run: " + clip(errorText(error), 300));
+      }
+    }
+
     // ---------------------------------------------------------------- status and health
 
     async status() {
@@ -445,6 +536,7 @@ export function createWorker(overrides) {
       const indodax = (await this.storage.get("indodax")) || {};
       const copies = indodax.report || null;
       const slow = await this.slowRecord();
+      const coins = await this.coinsRecord();
       return json({
         configured: !!config.token,
         bot: config.bot ? config.bot.username : null,
@@ -478,6 +570,8 @@ export function createWorker(overrides) {
               noTrail: { startedAt: slow.noTrail.startedAt, judgedAt: slow.noTrail.judged || null, holding: slow.noTrail.btc > 0, trades: slow.noTrail.trades.length },
             }
           : null,
+        // The rule with three coins (coins.js), the same way: how many it holds, not which.
+        coins: coins ? { startedAt: coins.startedAt, judgedAt: coins.judged || null, holding: Object.keys(coins.held).length, trades: coins.trades.length } : null,
       });
     }
 
@@ -981,7 +1075,7 @@ export function createWorker(overrides) {
       const now = deps.now();
       if (this.reportSeen && now - this.reportSeen.at < 30000 && now >= this.reportSeen.at) return this.reportSeen;
       const state = await this.state();
-      const view = { ...(await this.indodaxLook(state)), slow: await this.slowRecord() };
+      const view = { ...(await this.indodaxLook(state)), slow: await this.slowRecord(), coins: await this.coinsRecord() };
       const extra = view.report ? await this.indodaxExtra(state, view) : null;
       this.reportSeen = { at: now, view, extra };
       return this.reportSeen;

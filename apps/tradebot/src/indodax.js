@@ -14,6 +14,7 @@
 // This file is the pure part: tidy a report, spot what changed, and write the messages. Every
 // message says whether it is pretend money or REAL MONEY, and anything unclear is shown as real.
 
+import { COINS, coinsWorth } from "./coins.js";
 import { clock, closeHours, coin, day, hour, idNumber, nextClose, nextStep, pct, price, signalLines, soonLines } from "./render.js";
 import { SLOW, potShare, potWorth } from "./slow.js";
 import { PARAMS } from "./strategy.js";
@@ -793,17 +794,20 @@ function reviewText(report, now) {
 
 // ---------------------------------------------------------------- the rules on practice money
 
-function potLine(name, pot, now) {
-  const worth = potWorth(pot, now);
-  const part = Math.round(potShare(pot, now) * 100);
-  const buys = pot.trades.filter((trade) => trade.side === "buy").length;
-  const sales = pot.trades.length - buys;
+function potLine(name, worth, holds, { trades, dip }) {
+  const buys = trades.filter((trade) => trade.side === "buy").length;
+  const sales = trades.length - buys;
   const words = [
-    part === 0 ? "all in rupiah" : part === 100 ? "all in Bitcoin" : `${part}% in Bitcoin`,
+    holds,
     buys ? `${buys} ${buys === 1 ? "buy" : "buys"}, ${sales} ${sales === 1 ? "sale" : "sales"}` : "no trade yet",
-    ...(pot.dip <= -0.001 ? [`deepest dip ${pct(pot.dip * 100)}`] : []),
+    ...(dip <= -0.001 ? [`deepest dip ${pct(dip * 100)}`] : []),
   ];
   return `• ${name}: <b>${rp(worth)}</b> (${pct((worth / SLOW.start - 1) * 100)}) · ${words.join(" · ")}`;
+}
+
+function bitcoinPot(name, pot, now) {
+  const part = Math.round(potShare(pot, now) * 100);
+  return potLine(name, potWorth(pot, now), part === 0 ? "all in rupiah" : part === 100 ? "all in Bitcoin" : `${part}% in Bitcoin`, pot);
 }
 
 // What the slower rule wants after the last daily close, and how far its pot is from its stop line.
@@ -823,20 +827,34 @@ function slowerRule({ rule, judged, slow, price: now, at }) {
   ];
 }
 
-// Two other rules next to the rules that trade, all on pretend money (slow.js). Only the report
-// pages have it (view.slow, index.js); no Telegram message does.
-function slowLines(record) {
-  const { slow, live, noTrail } = record;
-  const later = day(noTrail.startedAt) === day(record.startedAt) ? "" : ` (since ${day(noTrail.startedAt)})`;
+// What the rule with three coins follows, and what it holds or waits for.
+function coinsRule({ list, rule, held }) {
+  const state = rule.coins.map(({ coin: name, close, high }) => (held[name] ? `${name} is held` : high === null ? `${name} is too new` : `${name} ${Math.max(0, Math.ceil((high / close - 1) * 100))}% to go`));
   return [
-    `<b>Three rules on practice money</b> (since ${day(record.startedAt)})`,
-    `Three pretend pots of ${rp(SLOW.start)} each, side by side. Nothing here is bought at Indodax, but its costs are taken off as if it were.`,
-    potLine("Slower rule", slow, record.price),
-    potLine("The rules that trade now", live, record.price),
-    potLine(`The same without the trailing stop${later}`, noTrail, record.price),
+    `The rule with three coins follows <b>${list.join(", ")}</b> this month: the most traded ones. It buys a coin on the day it closes above its highest close of ${COINS.high} days, but only while Bitcoin is above its average of ${COINS.average} days.`,
+    rule.up ? `Bitcoin is above that average, so it is looking: ${state.join(", ")}.` : `Now it <b>buys nothing</b>: Bitcoin is ${Math.round((1 - rule.close / rule.average) * 100)}% under that average.`,
+    ...Object.entries(held).map(([name, one]) => `   ${name}: ${pct((one.last / one.price - 1) * 100)} since ${day(one.day)}, stop at ${price(one.stop)}, goal at ${price(one.goal)}`),
+  ];
+}
+
+// The other rules next to the rules that trade, all on pretend money (slow.js, coins.js). Only the
+// report pages have it (view.slow and view.coins, index.js); no Telegram message does.
+function slowLines(record, coins) {
+  const { slow, live, noTrail } = record;
+  const since = (pot) => (day(pot.startedAt) === day(record.startedAt) ? "" : ` (since ${day(pot.startedAt)})`);
+  const count = coins ? "Four" : "Three";
+  const names = coins ? Object.keys(coins.held) : [];
+  return [
+    `<b>${count} rules on practice money</b> (since ${day(record.startedAt)})`,
+    `${count} pretend pots of ${rp(SLOW.start)} each, side by side. Nothing here is bought at Indodax, but its costs are taken off as if it were.`,
+    bitcoinPot("Slower rule", slow, record.price),
+    bitcoinPot("The rules that trade now", live, record.price),
+    bitcoinPot(`The same without the trailing stop${since(noTrail)}`, noTrail, record.price),
+    ...(coins ? [potLine(`The three busiest coins${since(coins)}`, coinsWorth(coins), names.length ? `holds ${names.join(", ")}` : "all in rupiah", coins)] : []),
     `• Bitcoin itself: ${pct((record.price / record.startPrice - 1) * 100)} (price of ${clock(record.at)})`,
     ...slowerRule(record),
-    "→ The slower rule looks once a day, just after 07:00 WIB, and skips small changes to save costs. The trailing stop climbs with the price and sells when it falls back; on past prices it often sold too early. A few weeks prove nothing: compare the three after some months.",
+    ...(coins ? coinsRule(coins) : []),
+    `→ The slower rule${coins ? " and the one with three coins look" : " looks"} once a day, just after 07:00 WIB. The trailing stop climbs with the price and sells when it falls back; on past prices it often sold too early. A few weeks prove nothing: compare the ${count.toLowerCase()} after some months.`,
   ];
 }
 
@@ -865,7 +883,7 @@ export function fullReport(view, extra = null, topic = "all") {
     plan: planLines(report),
     learn: report.learn ? learnLines(report, view.now) : ["<b>Self-study</b>", "No study has arrived yet. The sender on your PC starts one by itself; the first takes a few minutes."],
     learnShort: learnLines(report, view.now, true),
-    slow: view.slow ? slowLines(view.slow) : [],
+    slow: view.slow ? slowLines(view.slow, view.coins) : [],
     holding: ["<b>Holding now</b>", ...(report.positions.length ? report.positions.map((position) => holdingLine(position, report)) : [real ? "No coin. All the money is in rupiah." : "No coin."])],
     market: report.market.length ? ["<b>Market</b>", ...marketLines(report, extra && extra.rows)] : [],
     need: ["<b>What I need before I buy or sell</b>", ...needLines(view, extra)],
