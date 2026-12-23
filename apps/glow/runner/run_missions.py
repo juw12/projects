@@ -26,10 +26,19 @@ import time
 import urllib.request
 from pathlib import Path
 
+from cloudflare_ai import CloudflareAI
+
 HERE = Path(__file__).resolve().parent
 WEB = HERE.parent / "web"
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 MAX_MISSIONS = 10
+AI_PATH = "/__mission-ai"
+# With Cloudflare AI, questions for Glow Free go to this script instead; everything else in the page stays the same.
+USE_LOCAL_AI = """(() => {
+  const realFetch = window.fetch;
+  window.fetch = (address, options) => realFetch.call(window,
+    String(address).startsWith("https://text.pollinations.ai/openai") ? location.origin + "%s" : address, options);
+})();""" % AI_PATH
 
 
 def parse_missions(raw, today=None):
@@ -72,25 +81,45 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_args):
         pass
 
+    def do_POST(self):
+        ai = getattr(self.server, "ai", None)
+        if self.path != AI_PATH or not ai:
+            self.send_error(404)
+            return
+        try:
+            question = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            status, reply = ai.answer(question)
+        except (ValueError, AttributeError):
+            status, reply = 400, {"error": {"message": "Not a valid question"}}
+        body = json.dumps(reply).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
-def serve_web():
+
+def serve_web(ai=None):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(WEB)))
+    server.ai = ai
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def run_missions(missions, out_dir, timeout_minutes=25, engine_stub=None):
+def run_missions(missions, out_dir, timeout_minutes=25, engine_stub=None, ai=None):
     from playwright.sync_api import sync_playwright
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    server = serve_web()
+    server = serve_web(ai)
     base = f"http://127.0.0.1:{server.server_port}"
     results = []
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             context = browser.new_context()
+            if ai:
+                context.add_init_script(USE_LOCAL_AI)
             if engine_stub:
                 body = Path(engine_stub).read_text(encoding="utf-8")
                 context.route("**/crew-engine.js", lambda route: route.fulfill(content_type="application/javascript", body=body))
@@ -180,7 +209,11 @@ def main(argv=None):
     if not missions:
         print("No missions are due today. Add them to the GLOW_MISSIONS secret or missions.json.")
         return 0
-    results = run_missions(missions, args.out, args.timeout_minutes, args.engine_stub)
+    ai = CloudflareAI.from_env()
+    print("AI: " + ("Cloudflare Workers AI" if ai else "Glow Free"), flush=True)
+    results = run_missions(missions, args.out, args.timeout_minutes, args.engine_stub, ai)
+    if ai:
+        print(f"Cloudflare AI: {ai.answers} answers, at most {ai.used:.0f} of {ai.max_neurons} neurons.", flush=True)
     write_summary(results, os.environ.get("GITHUB_STEP_SUMMARY"))
     if os.environ.get("GLOW_REPORT_ISSUE", "").lower() == "true" and os.environ.get("GITHUB_TOKEN"):
         number = post_issue(results, os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])

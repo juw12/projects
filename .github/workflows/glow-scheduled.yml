@@ -45,6 +45,9 @@ jobs:
         env:
           GLOW_REPORT_ISSUE: ${{ vars.GLOW_REPORT_ISSUE }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # With both set, missions use Cloudflare's free daily AI allowance (capped, see runner/cloudflare_ai.py).
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python -X utf8 apps/glow/runner/run_missions.py --out glow-reports
       - name: Keep reports
         if: always() && steps.due.outputs.count != '0'

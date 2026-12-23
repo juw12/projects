@@ -2,7 +2,11 @@
 
 Runs GlowLead missions on a schedule using **GitHub Actions**, free on public repositories.
 The runner opens the real GlowLead page in a hidden browser, so missions get the same planning,
-research, review and honest "not checked live" warnings as the app, using Glow Free (no key needed).
+research, review and honest "not checked live" warnings as the app.
+
+The AI is Cloudflare Workers AI when the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set
+(the token needs the Workers AI permission). A run uses at most 5,000 neurons, half of the free daily allowance.
+Without the secrets it uses Glow Free, which needs no key but often refuses.
 
 ## Set up (about 3 minutes)
 
