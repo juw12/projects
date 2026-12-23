@@ -45,7 +45,7 @@ async function fakeFetch(url, options) {
   const body = JSON.parse(options.body);
   const host = new URL(url).host;
   const who = host === MAIN ? "main" : body.model;
-  calls.push({ who, host, keys: Object.keys(body).sort() });
+  calls.push({ who, host, keys: Object.keys(body).sort(), system: body.messages[0].content });
   const asked = calls.filter((call) => call.who === who).length;
   const rule = input.rules[who] ?? input.rules.others;
   const step = Array.isArray(rule) ? rule[Math.min(asked, rule.length) - 1] : rule;
@@ -75,11 +75,19 @@ vm.runInContext(fs.readFileSync(input.engine, "utf8"), context);
     process.stdout.write(JSON.stringify({ found, calls }));
     process.exit(0);
   }
+  if (input.mission) {
+    const engine = context.window.CrewEngine;
+    const finished = new Promise((resolve) => engine.on("finished", resolve));
+    engine.start(input.mission.goal, { bots: input.mission.bots });
+    const { status, error, final, steps } = await finished;
+    process.stdout.write(JSON.stringify({ status, error, final, steps: steps.map((step) => step.status), calls, waits }));
+    process.exit(0);
+  }
   const replies = [];
   for (let i = 0; i < (input.asks || 1); i += 1) {
     if (i) clock += input.gapMs || 0;
     try {
-      replies.push(await context.window.CrewEngine.tools.chat({ system: "s", messages: [{ role: "user", content: "q" + i }] }));
+      replies.push(await context.window.CrewEngine.tools.chat({ system: "s", messages: [{ role: "user", content: (input.texts || [])[i] || "q" + i }] }));
     } catch (error) {
       replies.push("ERROR " + error.message);
     }
@@ -112,11 +120,12 @@ class CrewFreeBackupTests(unittest.TestCase):
         self.assertEqual(result["who"], ["main"] + ["Qwen3.8-27B"] * 2)
 
     def test_each_backup_gets_its_own_settings(self):
-        # Without a length OVHcloud cuts the answer at about 500 tokens, and Qwen 3.8 spends those on thinking.
+        # Without an account Qwen 3.8 stops every answer at 500 tokens: no thinking, and it is asked to be short.
         result = self.ask({"main": 400, "Qwen3.8-27B": "limit", "others": "next"})
         self.assertEqual(result["replies"], ["next"])
-        self.assertEqual(result["calls"][1]["keys"], ["max_tokens", "messages", "model", "reasoning_effort", "stream", "temperature"])
+        self.assertEqual(result["calls"][1]["keys"], ["messages", "model", "reasoning_effort", "stream", "temperature"])
         self.assertEqual(result["calls"][2]["keys"], ["messages", "model", "stream", "temperature"])
+        self.assertEqual([call["system"] for call in result["calls"]], ["s", "s\nKeep the whole answer under 200 words.", "s"])
 
     def test_main_service_is_tried_again_after_its_rest(self):
         result = self.ask({"main": [400, "back"], "others": "backup"}, asks=2, gapMs=31 * 60000)
@@ -157,6 +166,35 @@ class CrewFreeBackupTests(unittest.TestCase):
         self.assertEqual(result["who"], ["main", "Qwen3.8-27B", "Meta-Llama-3_3-70B-Instruct", "gpt-oss-120b",
                                          "Qwen3.5-397B-A17B", "Mistral-Small-3.2-24B-Instruct-2506"] + ["default"] * 3)
         self.assertEqual(result["waits"], [20000, 20000])
+
+    def test_a_long_request_skips_the_ai_that_reads_only_short_ones(self):
+        # Without an account Qwen 3.8 reads 1,000 characters at most. The instructions take 40 of them here.
+        result = self.ask({"main": 400, "others": "ok"}, asks=3, texts=["x" * 961, "x" * 960, "x" * 961])
+        self.assertEqual(result["who"], ["main", "Meta-Llama-3_3-70B-Instruct", "Qwen3.8-27B", "Meta-Llama-3_3-70B-Instruct"])
+        used_up = self.ask({"main": 400, "Qwen3.8-27B": "short ones only", "default": "no tokens", "others": "used up"},
+                           asks=2, texts=["x" * 1000, "short"])
+        self.assertIn("allowance is used up", used_up["replies"][0])
+        self.assertEqual((used_up["replies"][1], used_up["waits"]), ("short ones only", []))
+
+    PLAN = json.dumps({"steps": [{"bot": "media", "task": "Write the post"}, {"bot": "checker", "task": "Check it"},
+                                 {"bot": "media", "task": "Shorten it"}]})
+
+    def mission(self, llama):
+        return self.ask({"main": 400, "Meta-Llama-3_3-70B-Instruct": llama, "default": "no tokens", "others": "used up"},
+                        mission={"goal": "A post about our new printer", "bots": ["media", "checker"]})
+
+    def test_a_mission_hands_over_the_finished_parts_when_the_free_ai_runs_out(self):
+        result = self.mission([self.PLAN, "Here is the finished post.", "used up"])
+        self.assertEqual((result["status"], result["steps"]), ("done", ["done", "error", "stopped"]))
+        self.assertIn("Here is the finished post.", result["final"])
+        self.assertIn("allowance is used up", result["final"])
+        self.assertIn("ran out before these parts were done: Sentinel, Pixel.", result["final"])
+        self.assertEqual(result["waits"], [])
+
+    def test_a_mission_without_any_finished_part_still_fails_with_the_reason(self):
+        result = self.mission([self.PLAN, "used up"])
+        self.assertEqual((result["status"], result["final"]), ("error", ""))
+        self.assertIn("allowance is used up", result["error"])
 
     def test_empty_backup_answer_moves_to_the_next(self):
         result = self.ask({"main": 400, "Qwen3.8-27B": "empty", "others": "full"})

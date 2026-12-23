@@ -125,11 +125,13 @@
   }
   // Glow Free's backups, the same no-key services GlowChat uses. When the main service fails outright (in December
   // 2026 it answered 400 to every new question), the crew asks these in turn. Every OVHcloud model has its own limit:
-  // that month Qwen 3.8 took 2 questions a minute per network, the others one a year. OVHcloud also cuts an answer at
-  // about 500 tokens unless a length is asked for, and Qwen 3.8 can spend all of that on thinking. Hence its settings.
+  // that month Qwen 3.8 took 2 questions a minute per network, the others one a year.
+  // `maxPrompt`: without an account it reads at most 1,000 characters, instructions included, so only short requests go
+  // there. It also stops every answer at 500 tokens, whatever length is asked for, so it skips the thinking and gets a
+  // `note` to be short.
   const OVH_FREE_CHAT = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
   const GLOW_FREE_BACKUPS = [
-    { value: 'ovh::Qwen3.8-27B', url: OVH_FREE_CHAT, settings: { max_tokens: 4000, reasoning_effort: 'none' } },
+    { value: 'ovh::Qwen3.8-27B', url: OVH_FREE_CHAT, maxPrompt: 1000, note: '\nKeep the whole answer under 200 words.', settings: { reasoning_effort: 'none' } },
     { value: 'ovh::Meta-Llama-3_3-70B-Instruct', url: OVH_FREE_CHAT },
     { value: 'ovh::gpt-oss-120b', url: OVH_FREE_CHAT },
     { value: 'ovh::Qwen3.5-397B-A17B', url: OVH_FREE_CHAT },
@@ -149,9 +151,10 @@
     const wait = hours < 1 ? 'less than an hour' : hours < 36 ? `about ${Math.ceil(hours)} hours` : `about ${Math.ceil(hours / 24)} days`;
     return `The free AI allowance is used up. The first free AI is back in ${wait}. Sign in to use Glow AI with your own account.`;
   }
-  function glowFreeBackups() {
+  function glowFreeBackups(promptLength) {
     const locale = window.GlowLocale;
-    return GLOW_FREE_BACKUPS.filter(item => !locale || !locale.modelAllowed || locale.modelAllowed(item.value));
+    return GLOW_FREE_BACKUPS.filter(item => (item.maxPrompt || Infinity) >= promptLength + (item.note || '').length
+      && (!locale || !locale.modelAllowed || locale.modelAllowed(item.value)));
   }
   // Shared free endpoints sometimes accept a request and then never answer. A timer per request
   // (re-armed on every streamed chunk) aborts it so the crew can retry instead of freezing a mission.
@@ -599,7 +602,8 @@
       }
     }
 
-    const backups = s.provider === 'glow' ? glowFreeBackups() : [];
+    const promptLength = body.messages.reduce((sum, m) => sum + String(m.content).length, 0);
+    const backups = s.provider === 'glow' ? glowFreeBackups(promptLength) : [];
     let onBackup = false;
     let askedThisRound = 0;
     let rounds = 0;
@@ -611,8 +615,9 @@
       onBackup = true;
       url = backup.url;
       body.model = backup.value.split('::')[1];
-      for (const name of ['reasoning_effort', 'seed', 'max_tokens']) delete body[name]; // set per service
+      for (const name of ['reasoning_effort', 'seed']) delete body[name]; // set per service
       Object.assign(body, backup.settings);
+      body.messages = [{ role: 'system', content: system + (backup.note || '') }, ...messages];
       return true;
     };
     // After a failure: move on to a backup, or to the next one. false when there is nothing left to try.
@@ -1462,6 +1467,7 @@
         changed(run);
       }
 
+      let ranOut = false;
       for (let i = 0; i < run.steps.length; i++) {
         const step = run.steps[i];
         step.status = 'running';
@@ -1480,7 +1486,17 @@
           step.finishedAt = Date.now();
           botEvent(run, step.bot, 'error', err.message);
           // Provider/auth errors stop the run; tool errors let the team continue.
-          if (/AI provider error|API key|allowance is used up/.test(err.message)) throw err;
+          const usedUp = /allowance is used up/.test(err.message);
+          if (usedUp && run.steps.some(s => s.status === 'done' && s.output)) {
+            // The free AI ran out half-way: the rest is skipped and the finished parts are handed over below.
+            ranOut = true;
+            run.steps.forEach(s => {
+              if (s.status === 'queued') s.status = 'stopped';
+            });
+            changed(run);
+            break;
+          }
+          if (usedUp || /AI provider error|API key/.test(err.message)) throw err;
         }
         changed(run);
       }
@@ -1510,6 +1526,11 @@
           changed(run);
         });
         run.writingFinal = false;
+        if (ranOut) {
+          const missing = run.steps.filter(s => s.status !== 'done').map(s => BOTS[s.bot].name);
+          run.final += `\n\n_The free AI ran out before these parts were done: ${missing.join(', ')}._`;
+          changed(run);
+        }
         const realSources = [];
         run.steps.forEach(s => (s.artifacts || []).forEach(a => {
           if (a.type === 'sources') {

@@ -59,10 +59,12 @@ const KEYLESS_PROVIDERS = {
   ovh: { name: "OVHcloud", base: OVH_FREE_URL, limitPerModel: true },
   llm7: { name: "LLM7", base: LLM7_URL, limitPerModel: false },
 };
-// Best first: this is also the order in which they take over from each other. `settings` goes with every request:
-// OVHcloud cuts an answer at about 500 tokens unless a length is asked for, and Qwen 3.8 can spend all of that on thinking.
+// Best first: this is also the order in which they take over from each other. `settings` goes with every request.
+// `maxPrompt`: the most it reads without an account, in characters, with Glow's instructions and the earlier messages
+// counted in (one more and it answers error 400). Longer chats are shortened for it: see fitPrompt. Qwen 3.8 also stops
+// every answer at 500 tokens there, whatever length is asked for, so it skips the thinking and is asked to be short.
 const KEYLESS_MODELS = [
-  { value: "ovh::Qwen3.8-27B", label: "Free: Qwen 3.8 27B (OVHcloud, no sign-in needed)", short: "Qwen 3.8 27B", group: FREE_MODEL.group, settings: { max_tokens: 4000, reasoning_effort: "none" } },
+  { value: "ovh::Qwen3.8-27B", label: "Free: Qwen 3.8 27B (OVHcloud, no sign-in needed)", short: "Qwen 3.8 27B", group: FREE_MODEL.group, maxPrompt: 1000, settings: { reasoning_effort: "none" } },
   { value: "ovh::Meta-Llama-3_3-70B-Instruct", label: "Free: Llama 3.3 70B (OVHcloud, no sign-in needed)", short: "Llama 3.3 70B", group: FREE_MODEL.group },
   { value: "ovh::gpt-oss-120b", label: "Free: GPT-OSS 120B (OVHcloud, no sign-in needed)", short: "GPT-OSS 120B", group: FREE_MODEL.group },
   { value: "ovh::Qwen3.5-397B-A17B", label: "Free: Qwen 3.5 397B (OVHcloud, no sign-in needed)", short: "Qwen 3.5 397B", group: FREE_MODEL.group },
@@ -531,11 +533,12 @@ function offlineFallbackModel() {
 }
 // The model that really answers: with no internet a downloaded Glow Offline model stands in for cloud ones.
 // With no model on the device, the offline library (if downloaded) shows the matching passages instead.
-function effectiveModel(value) {
+// `prompt` (what is about to be sent) lets a backup that can read all of it go first.
+function effectiveModel(value, prompt = null) {
   const { provider } = splitModel(value || "");
   if (!navigator.onLine && NETWORK_PROVIDERS.has(provider)) return offlineFallbackModel() || (libraryReady() ? LIBRARY_MODEL.value : value);
   // Puter allowance used up: answer quietly with the backup; the chosen model stays selected.
-  if (provider === "puter" && puterAllowanceResting()) return allowanceBackupModel().value;
+  if (provider === "puter" && puterAllowanceResting()) return allowanceBackupModel(prompt).value;
   return value;
 }
 // After Puter says the allowance is used up, skip it for a while (no failed request, no Puter pop-up),
@@ -1288,17 +1291,23 @@ async function fetchWithRetry(doFetch, signal, onWait = () => {}, patient = true
 // Every AI call goes through here so token usage is counted once, for today and (when given) the chat.
 // The model that really answered the latest reply (a backup or the AI on this device may stand in).
 let lastAnswerModel = "";
+let lastAnswerCut = false; // that AI could read only part of the chat (see fitPrompt), which the reply mentions
+let lastAnswerStopped = false; // the answer ends at the AI's length limit, so the reply offers to go on
 async function streamReply(modelValue, system, messages, onText, conv = null) {
-  const usage = { in: 0, out: 0, exact: false, images: 0 };
+  // Only a chat may be shortened for an AI that reads little: a council, its judge and the arena need every word.
+  const usage = { in: 0, out: 0, exact: false, images: 0, mayCut: Boolean(conv && conv.type === "chat"), cut: false, stopped: false };
+  const prompt = { system, turns: cleanHistory(messages) };
   let reply;
   let answeredBy = modelValue;
   lastAnswerModel = "";
+  lastAnswerCut = false;
+  lastAnswerStopped = false;
   try {
     reply = await streamProvider(modelValue, system, messages, onText, usage);
-    answeredBy = effectiveModel(modelValue);
+    answeredBy = effectiveModel(modelValue, prompt);
   } catch (error) {
     let failure = error;
-    let failedModel = effectiveModel(modelValue);
+    let failedModel = effectiveModel(modelValue, prompt);
     // Used-up Puter allowance: rest Puter and let the backup answer this same message, with no warning.
     // This also covers a request that was already on its way when another one found the allowance empty
     // (Arena, Council, a second Glow window), so the backup is asked directly instead of Puter again.
@@ -1308,11 +1317,11 @@ async function streamReply(modelValue, system, messages, onText, conv = null) {
     const freeKeyTired = !allowanceGone && freeModelTired(failedModel, error);
     if (allowanceGone || freeKeyTired) {
       if (allowanceGone) restPuterAllowance();
-      if (freeKeyTired) restFreeModel(failedModel);
+      if (freeKeyTired && !error.tooLong) restFreeModel(failedModel);
       // (While Puter rests, the failed model already reads as the first backup, so nothing is skipped then.)
       const tried = new Set(freeKeyTired ? [failedModel] : []);
       const tiredProviders = new Set(freeKeyTired ? [limitedTogether(failedModel)].filter(Boolean) : []);
-      for (const backupModel of allowanceBackupModels()) {
+      for (const backupModel of allowanceBackupModels(prompt)) {
         const backup = backupModel.value;
         if (tried.has(backup) || tiredProviders.has(splitModel(backup).provider) || freeModelResting(backup)) continue;
         tried.add(backup);
@@ -1324,9 +1333,10 @@ async function streamReply(modelValue, system, messages, onText, conv = null) {
           failure = null;
           break;
         } catch (retryError) {
-          failure = retryError;
+          // A question that was too long for the chosen AI stays the reason shown: a shorter one can help.
+          if (!failure.tooLong || (retryError && retryError.name === "AbortError")) failure = retryError;
           if (retryError && retryError.name === "AbortError") break; // ■ Stop
-          if (freeModelTired(backup, retryError)) {
+          if (freeModelTired(backup, retryError) && !retryError.tooLong) {
             restFreeModel(backup);
             const together = limitedTogether(backup);
             if (together) tiredProviders.add(together);
@@ -1344,6 +1354,8 @@ async function streamReply(modelValue, system, messages, onText, conv = null) {
     }
   }
   lastAnswerModel = answeredBy;
+  lastAnswerCut = usage.cut;
+  lastAnswerStopped = usage.stopped;
   recordUsage(usage, reply, conv, modelValue);
   return reply;
 }
@@ -1353,7 +1365,10 @@ async function streamProvider(modelValue, system, messages, onText, usage) {
     throw new Error(`${modelLabel(modelValue)} isn't offered in ${where}. Pick another model, or change your region in Language & region.`);
   }
   let { provider, model } = splitModel(modelValue);
-  if (provider === "puter" && navigator.onLine && puterAllowanceResting()) ({ provider, model } = splitModel(allowanceBackupModel().value));
+  usage.cut = false;
+  usage.stopped = false;
+  const clean = cleanHistory(messages);
+  if (provider === "puter" && navigator.onLine && puterAllowanceResting()) ({ provider, model } = splitModel(allowanceBackupModel({ system, turns: clean }).value));
   // No internet: a downloaded Glow Offline model answers instead of the cloud model.
   if (!navigator.onLine && NETWORK_PROVIDERS.has(provider)) {
     const fallback = effectiveModel(modelValue);
@@ -1366,7 +1381,6 @@ async function streamProvider(modelValue, system, messages, onText, usage) {
       : "You're offline: Glow Offline answers on this device.";
   }
   if (lowPowerOn() && !isMediaModel(modelValue)) system += LOW_POWER_INSTRUCTION;
-  const clean = historyForRequest(messages.map((m) => ({ role: m.role, content: stripImages(stripThinking(m.content)) })));
   usage.in = estimateTokens(system) + clean.reduce((sum, m) => sum + estimateTokens(m.content), 0);
   const controller = new AbortController();
   controllers.add(controller);
@@ -1386,7 +1400,18 @@ async function streamProvider(modelValue, system, messages, onText, usage) {
       headers["X-Title"] = "Glow";
     }
     const listed = KEYLESS_MODELS.find((m) => m.value === `${provider}::${model}`);
-    const payload = { model, stream: true, messages: [{ role: "system", content: system }, ...mergeRoles(clean)], ...listed?.settings };
+    let sent = [{ role: "system", content: system }, ...mergeRoles(clean)];
+    if (listed?.maxPrompt) {
+      const fitted = fitPrompt(system, clean, listed.maxPrompt);
+      if (!fitted.messages || (fitted.cut && !usage.mayCut)) {
+        const error = new Error(`The free AI that can read this much is busy right now. Wait a minute, ask something shorter (under ${listed.maxPrompt - INSTRUCTIONS_ROOM} characters), or sign in for Glow AI models.`);
+        throw Object.assign(error, { tooLong: true });
+      }
+      sent = fitted.messages;
+      usage.cut = fitted.cut;
+      usage.in = sent.reduce((sum, m) => sum + estimateTokens(m.content), 0);
+    }
+    const payload = { model, stream: true, messages: sent, ...listed?.settings };
     if (lowPowerOn()) payload.max_tokens = lowPowerMaxTokens(model);
     const body = JSON.stringify(payload);
     // Shared free endpoints sometimes accept a request and never answer, stall mid-stream (or send only
@@ -1586,7 +1611,9 @@ async function readSse(response, onText, usage = null) {
       }
       if (event.error) throw new Error(event.error.message || "Model error");
       if (usage && event.usage) applyProviderUsage(usage, event.usage); // OpenAI-style final chunk
-      const delta = ((event.choices || [])[0] || {}).delta || {};
+      const choice = (event.choices || [])[0] || {};
+      if (usage && choice.finish_reason === "length") usage.stopped = true;
+      const delta = choice.delta || {};
       const reasoning = delta.reasoning || delta.reasoning_content;
       if (reasoning) {
         if (!thinking) {
@@ -1617,8 +1644,64 @@ function mergeRoles(messages) {
       merged.push({ ...m });
     }
   }
-  if (merged.length && merged[0].role !== "user") merged.unshift({ role: "user", content: "(begin)" });
+  if (merged.length && merged[0].role !== "user") merged.unshift({ role: "user", content: CHAT_BEGIN });
   return merged;
+}
+// The chat as an AI gets it: without pictures or the thinking of earlier answers, and not longer than Glow sends.
+function cleanHistory(messages) {
+  return historyForRequest(messages.map((m) => ({ role: m.role, content: stripImages(stripThinking(m.content)) })));
+}
+const CHAT_BEGIN = "(begin)";
+const GAP_NOTE = "\n(Only part of this chat is shown; … marks the gaps. Ask if you need a missing part.)";
+const SHORT_ANSWER = "\nKeep the whole answer under 200 words."; // a longer one would end in the middle of a sentence
+const INSTRUCTIONS_ROOM = 200; // what a question has to leave free for the instructions and the two notes above
+// A chat made to fit an AI that reads only `room` characters. Glow's own extras go first. If that is not enough, the
+// question still goes whole, with the start of the instructions and the latest messages, shortened in the middle.
+// `cut`: the AI misses part of what was written. `messages` is null when even the question is too long.
+function fitPrompt(system, turns, room) {
+  let instructions = system;
+  for (const extra of ["", FOLLOW_UP_INSTRUCTION, window.GlowLocale ? window.GlowLocale.aiContext() : "", LOW_POWER_INSTRUCTION]) {
+    instructions = instructions.replace(extra, "");
+    const whole = [{ role: "system", content: instructions + SHORT_ANSWER }, ...mergeRoles(turns)];
+    if (whole.reduce((sum, m) => sum + m.content.length, 0) <= room) return { messages: whole, cut: false };
+  }
+  const earlier = turns.slice(0, -1);
+  const question = turns[turns.length - 1];
+  let left = room - question.content.length;
+  if (left < INSTRUCTIONS_ROOM) return { messages: null, cut: true };
+  const note = SHORT_ANSWER + (earlier.length ? GAP_NOTE : "");
+  left -= note.length + CHAT_BEGIN.length;
+  instructions = firstSentences(instructions, earlier.length ? Math.min(left, 300) : left);
+  left -= instructions.length;
+  const kept = [question];
+  while (earlier.length) {
+    let { role, content } = earlier.pop();
+    left -= 2; // the empty line mergeRoles puts between two messages of the same side
+    if (content.length > left) {
+      if (left < 100) break;
+      // Up to a third stays free for what was said before that.
+      const before = earlier.reduce((sum, m) => sum + m.content.length + 2, 0);
+      content = keepEnds(content, left - Math.min(before, Math.round(left / 3)));
+    }
+    kept.unshift({ role, content });
+    left -= content.length;
+  }
+  return { messages: [{ role: "system", content: instructions + note }, ...mergeRoles(kept)], cut: true };
+}
+// A piece of a text, without half an emoji at either end.
+function cutText(text, start, end) {
+  return text.slice(start, end).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
+}
+function firstSentences(text, room) {
+  if (text.length <= room) return text;
+  const start = cutText(text, 0, room);
+  const end = Math.max(start.lastIndexOf(". "), start.lastIndexOf("。"), start.lastIndexOf("\n"));
+  return end > 0 ? start.slice(0, end + 1).trimEnd() : start;
+}
+// The start and the end of a long text (they usually matter most), with … for the middle.
+function keepEnds(text, room) {
+  const head = Math.round((room - 3) * 0.7);
+  return `${cutText(text, 0, head)} … ${cutText(text, text.length - (room - 3 - head))}`;
 }
 function withInstructions(prompt) {
   const extra = (state.settings.customInstructions || "").trim();
@@ -1893,7 +1976,15 @@ function agentDisplay(conv, message) {
   }
   if (message.source === "crewroom") return { name: "🏢 GlowRoom", css: "assistant crewroom", meta: "AI crew" };
   if (message.source === "glowlead") return { name: "👑 GlowLead", css: "assistant crewroom glowlead", meta: "AI lead" };
-  return { name: "Glow", css: "assistant", meta: message.model ? `${modelLabel(message.model)}${message.lowPower ? " · 🔋" : ""}` : "" };
+  let meta = message.model ? `${modelLabel(message.model)}${message.lowPower ? " · 🔋" : ""}` : "";
+  if (meta && message.cut) meta += ` · ${uiText(CUT_LABEL)}`;
+  return { name: "Glow", css: "assistant", meta };
+}
+// Chats are not translated by themselves, so Glow's own words in them are.
+const CUT_LABEL = "read only part of this chat"; // this free AI reads only short texts (fitPrompt)
+const GO_ON_LABEL = "Continue where you stopped"; // sent as the next question when it is pressed
+function uiText(text) {
+  return (window.GlowLocale && window.GlowLocale.translateUi(text)) || text;
 }
 function renderMessages(force = false) {
   const box = $("messages");
@@ -2122,7 +2213,8 @@ const BACKUP_PREFERENCES = [
   [/^groq::(openai\/gpt-oss-120b|moonshotai\/kimi|llama-3\.3-70b)/, /^groq::/],
   [/^mistral::mistral-medium-latest$/, /^mistral::mistral-large-latest$/, /^mistral::mistral-small-latest$/, /^mistral::/],
 ];
-function allowanceBackupModels() {
+// With `prompt` (what is about to be sent), an AI that could read only part of it goes last.
+function allowanceBackupModels(prompt = null) {
   const chain = [];
   for (const patterns of BACKUP_PREFERENCES) {
     for (const pattern of patterns) {
@@ -2138,10 +2230,11 @@ function allowanceBackupModels() {
   // Then the free AI that needs no key or sign-in, each with its own limit, and Glow Free last.
   chain.push(...KEYLESS_MODELS.filter((m) => serviceAllows(splitModel(m.value).provider) && regionAllowed(m.value)));
   chain.push(FREE_MODEL);
-  return chain;
+  const readsAll = (m) => !prompt || !m.maxPrompt || !fitPrompt(prompt.system, prompt.turns, m.maxPrompt).cut;
+  return [...chain.filter(readsAll), ...chain.filter((m) => !readsAll(m))];
 }
-function allowanceBackupModel() {
-  const chain = allowanceBackupModels();
+function allowanceBackupModel(prompt = null) {
+  const chain = allowanceBackupModels(prompt);
   return chain.find((m) => !freeModelResting(m.value)) || chain[0];
 }
 // A free key that hit its own limit (or isn't accepted any more): the next free key answers instead.
@@ -2197,7 +2290,10 @@ async function replyToChat() {
     // A backup (quiet allowance fallback) or the AI on this device may have answered instead.
     const usedModel = lastAnswerModel || (effectiveModel(askedModel) !== answeredBy ? effectiveModel(askedModel) : answeredBy);
     const message = { role: "assistant", content: body, model: usedModel, followUps: questions };
+    // (The translator would translate this request instead of going on.)
+    if (lastAnswerStopped && current.persona !== "translator") message.followUps = [...questions.slice(0, -1), uiText(GO_ON_LABEL)];
     if (lowPowerOn()) message.lowPower = true;
+    if (lastAnswerCut) message.cut = true;
     current.messages.push(message);
     state.settings.lastModel = current.model;
   }
@@ -5475,14 +5571,15 @@ async function selfTest() {
   const freeBody = JSON.parse(freeRequest.options.body);
   expect("guest: free AI answers with no key or sign-in", freeText.endsWith("Free hello") && freeRequest.url === `${FREE_AI_URL}/chat/completions`
     && !freeRequest.options.headers.Authorization && freeBody.model === "openai-fast" && freeBody.stream === true);
-  const sentTo = async (modelValue) => {
+  const sentTo = async (modelValue, messages = [{ role: "user", content: "hi" }], system = "Be brief.", conv = null, finish = "stop") => {
     let body = null;
     window.fetch = async (url, options) => {
       body = JSON.parse(options.body);
-      return new Response(new Blob(['data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n']).stream(), { status: 200 });
+      return new Response(new Blob([`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"${finish}"}]}\n\ndata: [DONE]\n\n`]).stream(), { status: 200 });
     };
     try {
-      await streamReply(modelValue, "Be brief.", [{ role: "user", content: "hi" }], () => {});
+      if (conv && conv === current) await replyToChat();
+      else await streamReply(modelValue, system, messages, () => {}, conv);
     } finally {
       window.fetch = realFetch;
     }
@@ -5490,8 +5587,62 @@ async function selfTest() {
   };
   const qwenBody = await sentTo("ovh::Qwen3.8-27B");
   const llamaBody = await sentTo("ovh::Meta-Llama-3_3-70B-Instruct");
-  expect("no sign-in: Qwen 3.8 is asked for a full-length answer without the thinking, the others get no extra settings",
-    qwenBody.max_tokens === 4000 && qwenBody.reasoning_effort === "none" && Object.keys(llamaBody).sort().join(" ") === "messages model stream");
+  expect("no sign-in: Qwen 3.8 is asked for a short answer without the thinking, the others get no extra settings",
+    qwenBody.reasoning_effort === "none" && qwenBody.messages[0].content === "Be brief." + SHORT_ANSWER
+      && llamaBody.messages[0].content === "Be brief." && Object.keys(llamaBody).sort().join(" ") === "messages model stream");
+  // Qwen 3.8 reads 1,000 characters at most without an account, so longer chats are shortened for it.
+  const lengthOf = (body) => body.messages.reduce((sum, m) => sum + m.content.length, 0);
+  const longQuestion = await sentTo("ovh::Qwen3.8-27B", [{ role: "user", content: "x".repeat(800) }], SYSTEM_PROMPT + FOLLOW_UP_INSTRUCTION, { type: "chat" });
+  expect("short reader: Glow's own extras are left out first, and then nothing of yours is missing",
+    longQuestion.messages[0].content === SYSTEM_PROMPT + SHORT_ANSWER && longQuestion.messages[1].content.length === 800 && !lastAnswerCut);
+  const longChat = [
+    { role: "user", content: "How do I grow chillies on a balcony?" },
+    { role: "assistant", model: FREE_MODEL.value, content: `Start of the answer. ${"🌶️ Middle part. ".repeat(300)}End of the answer.` },
+    { role: "user", content: "Which pot size should I buy for that?" },
+  ];
+  const instructions = "You are a patient gardener. " + "Explain every step in simple words. ".repeat(30) + FOLLOW_UP_INSTRUCTION;
+  const shortened = await sentTo("ovh::Qwen3.8-27B", longChat, instructions, { type: "chat" });
+  const [shortSystem, shortFirst, shortAnswer, shortQuestion] = shortened.messages.map((m) => m.content);
+  expect(`short reader: a long chat fits (${lengthOf(shortened)} of 1000 characters) with the question whole and the last answer's start and end`,
+    lengthOf(shortened) <= 1000 && lengthOf(shortened) > 700 && lastAnswerCut && shortQuestion === longChat[2].content && shortFirst === longChat[0].content
+      && shortAnswer.startsWith("Start of the answer.") && shortAnswer.includes(" … ") && shortAnswer.endsWith("End of the answer.")
+      && shortSystem.startsWith("You are a patient gardener.") && shortSystem.endsWith(SHORT_ANSWER + GAP_NOTE) && !!encodeURIComponent(shortAnswer));
+  const wholeChat = await sentTo("ovh::Meta-Llama-3_3-70B-Instruct", longChat, instructions, { type: "chat" });
+  expect("short reader: AI that can read it all get the whole chat and are asked before the short reader",
+    wholeChat.messages[2].content === longChat[1].content && !lastAnswerCut
+      && allowanceBackupModels({ system: instructions, turns: longChat }).pop().value === "ovh::Qwen3.8-27B" && allowanceBackupModels({ system: "", turns: [longChat[0]] })[0].value === "ovh::Qwen3.8-27B");
+  const councilBody = await sentTo("ovh::Qwen3.8-27B", longChat, instructions, { type: "council" });
+  expect("short reader: a council never gets half a discussion, another AI answers", councilBody.model === "Meta-Llama-3_3-70B-Instruct" && lengthOf(councilBody) > 4000 && !lastAnswerCut);
+  const lastModelBefore = state.settings.lastModel;
+  newChat(null, true);
+  current.model = "ovh::Qwen3.8-27B";
+  current.messages = longChat.slice();
+  await sentTo(current.model, null, null, current);
+  const cutMeta = [...document.querySelectorAll("#messages .msg.assistant .meta")].map((meta) => meta.textContent);
+  const chipsWhenComplete = document.querySelectorAll("#messages .followup").length;
+  current.messages.push({ role: "user", content: "And then?" });
+  await sentTo(current.model, null, null, current, "length");
+  state.settings.lastModel = lastModelBefore;
+  expect("an answer that ends at the AI's length limit offers to go on, a complete one does not",
+    chipsWhenComplete === 0 && [...document.querySelectorAll("#messages .followup")].map((chip) => chip.dataset.followup).join() === GO_ON_LABEL);
+  expect("short reader: the reply says that the AI read only part of the chat", cutMeta.length === 2 && !/only part/.test(cutMeta[0]) && /Qwen ?3\.8.* · read only part of this chat$/.test(cutMeta[1]));
+  const askedModels = [];
+  let tooLongError = "";
+  window.fetch = async (url, options) => {
+    askedModels.push(JSON.parse(options.body).model);
+    return new Response("Too Many Requests", { status: 429, headers: { "retry-after": "0.01" } });
+  };
+  try {
+    await streamReply("ovh::Qwen3.8-27B", instructions, [{ role: "user", content: "x".repeat(900) }], () => {}, { type: "chat" });
+  } catch (error) {
+    tooLongError = error.message;
+  } finally {
+    window.fetch = realFetch;
+  }
+  expect("short reader: a question that is too long for it goes to the others; when they are busy, a shorter one is suggested",
+    askedModels.length > 5 && !askedModels.includes("Qwen3.8-27B") && !freeModelResting("ovh::Qwen3.8-27B") && /busy/.test(tooLongError) && /under 800 characters/.test(tooLongError));
+  restingFreeModels.clear();
+  closeRateNotice();
   const sseOk = 'data: {"choices":[{"delta":{"content":"After the wait"}}]}\n\ndata: [DONE]\n\n';
   let noticeDuringWait = null;
   let throttleCalls = 0;
