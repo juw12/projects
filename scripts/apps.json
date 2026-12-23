@@ -4178,9 +4178,9 @@
       "external": true,
       "url": "https://juw12.github.io/chromatica/",
       "url_label": "Play",
-      "desc": "Chromatica: a calm 3D story game in your browser. Walk three story roads with companions, look through colour Lenses and find the colour that is yours. Free, offline, English and Bahasa Indonesia.",
-      "summary": "A calm 3D story game: colour Lenses, companions, and an Aura card made from your choices.",
-      "description": "A calm 3D story game about finding your colour. Walk the story roads of Emberfall, Cerulean Spires and Rose Hearth on an island shaped like the colour wheel, choose at 21 story moments, and look through three colour Lenses that recolour the world and show what is hidden. Bara, Tirta and Kasih walk with you; reach people caught in their colour's shadow in Resonance encounters, solve a two-Lens tower on every road, and end with an Aura card made from your choices. No combat, no account; every sound synthesised live; works offline; English and Bahasa Indonesia.",
+      "desc": "Chromatica: a calm 3D story game in your browser. Walk three story roads with companions, look through colour Lenses, sail a small boat between four harbours and find the colour that is yours. Free, offline, English and Bahasa Indonesia.",
+      "summary": "A calm 3D story game: colour Lenses, companions, a boat to sail, and an Aura card made from your choices.",
+      "description": "A calm 3D story game about finding your colour. Walk the story roads of Emberfall, Cerulean Spires and Rose Hearth on an island shaped like the colour wheel, choose at 21 story moments, and look through three colour Lenses that recolour the world and show what is hidden. Cinder, Kestrel and Briar walk with you; reach people caught in their colour's shadow in Resonance encounters, solve a two-Lens tower on every road, steer a small boat called Nightjar between four harbours and earn a bell at each, and end with an Aura card made from your choices. No combat, no account; every sound synthesised live; works offline; English and Bahasa Indonesia.",
       "tags": [
         "three.js",
         "Web Audio",
