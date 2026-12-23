@@ -276,14 +276,16 @@ def run(base, server_module, mock_base):
           and wait_for(lambda: visible_to(newbie, clean_id), 10), up)
     status, up = upload(viewer, "Range day", b"\x89PNG SE-GUN range day")
     gun_id = up["short"]["id"]
-    hook = wait_for(lambda: (app.s.get("short", gun_id)["media"].get("hook")), 10) or {}
+    # An answer is stored before the report is filed; "verifying" goes away once every check is done.
+    wait_for(lambda: not app.s.get("short", gun_id)["media"].get("verifying"), 10)
+    hook = app.s.get("short", gun_id)["media"].get("hook") or {}
     reports = [r for r in app.s.all("report") if r["target"] == f"short:{gun_id}"]
     check("server + Sightengine: firearm blocked, hidden, filed as violence", hook.get("action") == "block"
           and not visible_to(newbie, gun_id) and any(r.get("category") == "violence" or r.get("reason") == "violence" for r in reports),
           json.dumps({"hook": hook, "reports": reports})[:400])
     status, up = upload(viewer, "Flag", b"\x89PNG SE-HATE flag")
     hate_id = up["short"]["id"]
-    wait_for(lambda: app.s.get("short", hate_id)["media"].get("hook"), 10)
+    wait_for(lambda: not app.s.get("short", hate_id)["media"].get("verifying"), 10)
     reports = [r for r in app.s.all("report") if r["target"] == f"short:{hate_id}"]
     check("server + Sightengine: hate symbol held for review, filed as hate", not visible_to(newbie, hate_id)
           and any(r.get("category") == "hate" or r.get("reason") == "hate" for r in reports), json.dumps(reports)[:300])
