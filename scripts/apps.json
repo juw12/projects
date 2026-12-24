@@ -898,7 +898,7 @@
       "subapps": ["vertex", "photo2cad"],
       "status": "shipped",
       "order": 22,
-      "portfolio_order": 5,
+      "portfolio_order": 0,
       "portfolio": true
     },
     {
@@ -1233,7 +1233,7 @@
       "status": "preliminary",
       "order": 27,
       "portfolio": true,
-      "portfolio_order": 10
+      "portfolio_order": 1
     },
     {
       "id": "shiphub",
@@ -1577,7 +1577,7 @@
       },
       "status": "released",
       "order": 34,
-      "portfolio_order": 4,
+      "portfolio_order": -2,
       "portfolio": true
     },
     {
@@ -1706,7 +1706,8 @@
       },
       "status": "released",
       "order": 37,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": -3
     },
     {
       "id": "jeda",
@@ -2490,6 +2491,54 @@
       "portfolio": true
     },
     {
+      "id": "tolstack",
+      "name": "tolstack",
+      "category": "Engineering",
+      "external": true,
+      "url": "https://juw12.github.io/tolstack/calc/",
+      "url_label": "Open calculator",
+      "desc": "Tolerance stack-ups from a STEP assembly and 2D drawings, straight to Excel: worst case, RSS, Cpk and Monte Carlo. With a free calculator in the browser.",
+      "summary": "Finds the tolerance chain in a STEP assembly and gives worst case, RSS and Cpk in Excel.",
+      "description": "Pick a gap or step between two faces of a STEP assembly: tolstack finds the chain of parts in between, reads the tolerances from the 2D drawings (or the general-tolerance table) and gives worst case, RSS, Cp/Cpk and Monte Carlo results in an Excel file with live formulas, a colour section picture, the 2D evidence and a reviewer sign-off block. A quick calculator works out worst case, RSS and Cpk in the browser from the dimensions you type; nothing is uploaded.",
+      "tags": [
+        "Python",
+        "STEP",
+        "Excel",
+        "Tolerance analysis"
+      ],
+      "note_tags": [
+        "tolstack",
+        "tolerance-analysis",
+        "tolerance-stackup",
+        "step",
+        "excel",
+        "mechanical-engineering"
+      ],
+      "image": "tolstack-card.jpg",
+      "image_alt": "tolstack quick stack: worst case outside the limits, RSS inside them, Cpk 1.05 and the dimensions that drive the gap",
+      "extra_links": [
+        {
+          "label": "Guide",
+          "url": "https://juw12.github.io/tolstack/"
+        },
+        {
+          "label": "Source",
+          "url": "https://github.com/juw12/tolstack"
+        }
+      ],
+      "card": {
+        "label": "tolstack · quick stack",
+        "capture": "https://juw12.github.io/tolstack/calc/",
+        "theme": "light",
+        "accent": "#2e8b1f",
+        "accent2": "#d59a2b"
+      },
+      "status": "released",
+      "order": 57,
+      "portfolio": true,
+      "portfolio_order": -6
+    },
+    {
       "id": "trunnion-topopt",
       "name": "Trunnion TopOpt",
       "category": "Engineering",
@@ -2530,7 +2579,8 @@
       },
       "status": "released",
       "order": 58,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": -5
     },
     {
       "id": "lahap",
@@ -2754,7 +2804,8 @@
       },
       "status": "released",
       "order": 62,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": -1
     },
     {
       "id": "reda",
@@ -3018,7 +3069,8 @@
       },
       "status": "released",
       "order": 68,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": -4
     },
     {
       "id": "cpu-eco-toggle",
