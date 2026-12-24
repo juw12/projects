@@ -125,7 +125,7 @@ dashboard or open your history; right-click for everything else.
 | `scoring.py` | Categorisation, daily score/stars, streaks/XP, heatmap aggregation. |
 | `coach.py` | Coach insights, weekly report, optional LLM hook. |
 | `audio.py` | Soundscape synthesis + `winsound` looping playback. |
-| `maas_tokens.py` | Live MAAS (Model-as-a-Service) account token usage from the AICC gateway. |
+| `maas_tokens.py` | Live token usage of your account on a MAAS (Model-as-a-Service) gateway. |
 | `config.json` | **Edit this**: app categories, title rules, Pomodoro lengths, goals, scoring, coach. |
 | `CONTRACT.md` | Internal data contract shared by all modules. |
 | `Launch Widget.bat` | Double-click to start the widget with no console window. |
@@ -214,7 +214,7 @@ Pomodoros and app breakdown.
 ### MAAS token usage
 
 The **MAAS Token Usage (account)** dashboard panel shows live token usage for your
-Pegatron **AICC MAAS** account, read from the gateway REST API:
+account on a MAAS (Model-as-a-Service) gateway, read from its REST API:
 
 - today's **total** tokens (big number) with the prompt/completion split,
 - a **7-day bar chart** of daily account totals,
@@ -223,13 +223,13 @@ Pegatron **AICC MAAS** account, read from the gateway REST API:
 The compact card also gains a `MAAS · <total> tok today` line, and the right-click
 menu has **Refresh MAAS Tokens** to force an immediate refresh.
 
-Add your MAAS credentials to `config.json`:
+Add your gateway's address and your credentials to `config.json`:
 
 ```jsonc
 "maas": {
   "enabled": true,
-  "base_url": "https://aicc-gateway.pegatroncorp.com/maas/api/v1",
-  "username": "your.aicc.username",
+  "base_url": "https://gateway.example.com/maas/api/v1",
+  "username": "your.username",
   "password": "your-password",
   "verify_ssl": true,
   "cache_minutes": 10
@@ -237,7 +237,7 @@ Add your MAAS credentials to `config.json`:
 ```
 
 Usage is fetched **at most once every ~5 minutes** (and cached for `cache_minutes`),
-never during `--selftest`. With no credentials (or the module/config missing) the
+never during `--selftest`. With no address or credentials (or the module/config missing) the
 widget **degrades gracefully**: the panel shows *No MAAS data*, the card line stays
 empty, and nothing is fetched.
 
@@ -318,7 +318,7 @@ Open `config.json`:
 - **`coach`** — `enabled`, and an optional `llm` block (`enabled`, `endpoint`,
   `api_key`, `model`) pointing at an OpenAI-compatible chat endpoint. When disabled
   (default), the coach is fully offline and rule-based.
-- **`maas`** — `enabled`, `base_url`, `username`, `password` (your AICC MAAS
+- **`maas`** — `enabled`, `base_url`, `username`, `password` (your MAAS gateway
   account; blank disables the panel), `verify_ssl`, `cache_minutes`.
 - **`ui`** — `alpha` (card opacity), `pos` (saved window position), `compact_width`,
   `card_height`.

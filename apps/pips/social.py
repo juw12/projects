@@ -70,7 +70,7 @@ FRIEND_NEWS_GAP_S = 30 * 60
 # The app's creator. The "owner" role itself is granted only on the server (by friend code),
 # so nobody else can claim it from the app.
 OWNER_NAME = "Juwen Lie"
-OWNER_EMAIL = "Juwen_Lie@pegatroncorp.com"
+OWNER_EMAIL = "juwen12006@gmail.com"
 OWNER_LEVEL = 99
 OWNER_XP = 999999
 PREMIUM_FOREVER = 4102444800        # server value for "Premium forever"
