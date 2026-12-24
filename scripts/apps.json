@@ -898,8 +898,8 @@
       "subapps": ["vertex", "photo2cad"],
       "status": "shipped",
       "order": 22,
-      "portfolio_order": 0,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": 0
     },
     {
       "id": "lingua",
@@ -1577,8 +1577,8 @@
       },
       "status": "released",
       "order": 34,
-      "portfolio_order": -2,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": -2
     },
     {
       "id": "earlystar",
@@ -1707,7 +1707,7 @@
       "status": "released",
       "order": 37,
       "portfolio": true,
-      "portfolio_order": -3
+      "portfolio_order": -1
     },
     {
       "id": "jeda",
@@ -2491,6 +2491,48 @@
       "portfolio": true
     },
     {
+      "id": "zigkite",
+      "name": "Zigkite",
+      "category": "Software",
+      "external": true,
+      "url": "https://zigkite.pages.dev/",
+      "url_label": "Compare two quotes",
+      "desc": "For small brands that get printed goods made: compare two printers' quotes, see the cash each order needs, and keep the decision for the reorder.",
+      "summary": "Compare two printers' quotes, see which one needs less cash, and keep the decision for the reorder.",
+      "description": "My own product, for small brands that get printed goods made. Compare two printers' quotes and see how much cash each order needs, paste a printer's message and get its prices, extra costs and lead time with the printer's own words next to each number, write down what the sample had to pass, and keep the decision for the next order. Free in one browser without signing in.",
+      "tags": [
+        "Product",
+        "Print orders",
+        "Quotes",
+        "No sign-in"
+      ],
+      "note_tags": [
+        "zigkite",
+        "founder",
+        "print-orders",
+        "quotes"
+      ],
+      "image": "zigkite-card.jpg",
+      "image_alt": "Zigkite comparing two made-up print quotes for 200 copies: Studio Paper needs 310 dollars less cash than North Press",
+      "extra_links": [
+        {
+          "label": "Workspace",
+          "url": "https://zigkite.pages.dev/workspace/"
+        }
+      ],
+      "card": {
+        "label": "zigkite · compare two quotes",
+        "capture": "https://zigkite.pages.dev/",
+        "theme": "light",
+        "accent": "#b3460e",
+        "accent2": "#5b6570"
+      },
+      "status": "released",
+      "order": 36,
+      "portfolio": true,
+      "portfolio_order": -4
+    },
+    {
       "id": "tolstack",
       "name": "tolstack",
       "category": "Engineering",
@@ -2535,8 +2577,7 @@
       },
       "status": "released",
       "order": 57,
-      "portfolio": true,
-      "portfolio_order": -6
+      "portfolio": false
     },
     {
       "id": "trunnion-topopt",
@@ -2579,8 +2620,7 @@
       },
       "status": "released",
       "order": 58,
-      "portfolio": true,
-      "portfolio_order": -5
+      "portfolio": false
     },
     {
       "id": "lahap",
@@ -2804,8 +2844,7 @@
       },
       "status": "released",
       "order": 62,
-      "portfolio": true,
-      "portfolio_order": -1
+      "portfolio": true
     },
     {
       "id": "reda",
@@ -3069,8 +3108,7 @@
       },
       "status": "released",
       "order": 68,
-      "portfolio": true,
-      "portfolio_order": -4
+      "portfolio": true
     },
     {
       "id": "cpu-eco-toggle",
@@ -4276,7 +4314,8 @@
       },
       "status": "released",
       "order": 1002,
-      "portfolio": true
+      "portfolio": true,
+      "portfolio_order": -3
     }
   ],
   "guides": [
