@@ -1,6 +1,6 @@
 {
-  "name": "ME R&D Toolkit",
-  "short_name": "ME Toolkit",
+  "name": "Datum Bench",
+  "short_name": "Datum Bench",
   "description": "Mechanical R&D checklists, design rules and calculators – works offline.",
   "start_url": "./index.html",
   "scope": "./",

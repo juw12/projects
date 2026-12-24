@@ -583,7 +583,7 @@
         kpi(s.openIssues, "Open issues", s.openIssues ? "warn" : "ok", "#issues") +
         kpi(s.overdue, "Overdue milestones", s.overdue ? "ng" : "ok", "#flow") + "</div>";
     } else {
-      html += "<h1>ME R&amp;D Toolkit</h1><div class=\"muted\">NPI flow, checklists, design rules, calculators, lessons learned, SOPs and project files in one place.</div>";
+      html += "<h1>Datum Bench</h1><div class=\"muted\">NPI flow, checklists, design rules, calculators, lessons learned, SOPs and project files in one place.</div>";
     }
 
     html += '<h2>Tracked projects <button class="btn small primary" data-action="new-project">+ New</button></h2>';
