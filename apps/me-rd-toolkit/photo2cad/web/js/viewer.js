@@ -86,6 +86,9 @@ export function mountViewer(container, stlUrl, hooks) {
           return;
         }
 
+        // CAD files have Z up, this scene has Y up: stand the part on its base.
+        geometry.rotateX(-Math.PI / 2);
+
         // Center the model at the origin and measure it.
         geometry.computeBoundingBox();
         const size = new THREE.Vector3();

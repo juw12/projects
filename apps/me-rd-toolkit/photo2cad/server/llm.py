@@ -102,8 +102,8 @@ def chat(
         raise RuntimeError(
             "LLM is not configured. Set a provider key and base URL, e.g. "
             "LLM_PROVIDER=ollama (free, local), or OPENAI_API_KEY / "
-            "ANTHROPIC_API_KEY / MAAS_API_KEY, or set PHOTO2CAD_FAKE_LLM=1 "
-            "for offline tests."
+            "ANTHROPIC_API_KEY, or LLM_BASE_URL + LLM_API_KEY for your own "
+            "server, or set PHOTO2CAD_FAKE_LLM=1 for offline tests."
         )
 
     provider = (cfg.provider or "maas").strip().lower()
@@ -286,10 +286,6 @@ def _post_json(url: str, payload: dict, headers: dict, base_url: str,
                                      method="POST")
 
     ctx = ssl.create_default_context()
-    # The Pegatron gateway uses a private CA; keep the one-line knob for it.
-    if str(base_url).startswith("https://aicc-gateway"):
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
     # Local Ollama / LM Studio often expose plain HTTP on loopback.
     if str(base_url).startswith("http://"):
         ctx = None  # type: ignore[assignment]
