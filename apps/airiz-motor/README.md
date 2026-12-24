@@ -120,7 +120,7 @@ record/play commands can be changed under *Voice settings*.
 
 **Bottom switch needs a replug after a restart (1.11.36):** confirmed on the real AIRIZ with one unplug and plug-in: on firmware 0.0.0.3 `diag button get rising-det` works after a power-on (Pressed at the bottom, released about 10 steps up) but reads `0:Not Pressed` at every height after `diag usbmode set ...` or `reboot`. The console now warns when it sends such a command and, if the switch then disagrees, asks for an unplug and plug-in; the warning clears itself at the next Pressed reading. AIRIZ Mobile 1.0.14 is rebuilt from this console.
 
-**The real Ziris 3D unit in every version (1.11.35):** the Ziris CAD mesh (`web/data/device-mesh.js`, 1.49 MB) is now in this repository, so the Motion controller shows the real unit in 3D on the website, in the Windows app, in the Android/iOS packages and on AICC (released by the owner, 23 Nov 2026); the drawn picture stays as the fallback. Pan end stops checked again: three stop-to-stop sweeps gave 8,556 to 8,580 steps and the view at each stop came back within a few pixels, so the stops are fixed and one turn is about 8,900 steps; the first long sweep of the morning had stalled about 1,700 steps before the real stop. AIRIZ Mobile 1.0.13 is rebuilt from this console (with the corrected jog speed labels).
+**Pan end stops checked again (1.11.35):** three stop-to-stop sweeps gave 8,556 to 8,580 steps and the view at each stop came back within a few pixels, so the stops are fixed and one turn is about 8,900 steps; the first long sweep of the morning had stalled about 1,700 steps before the real stop. AIRIZ Mobile 1.0.13 is rebuilt from this console (with the corrected jog speed labels).
 
 **Second bench on a real AIRIZ: real step times, stop, end stops, one pan turn (1.11.34):** the rest of the motor list was run on a real AIRIZ (firmware 0.0.0.3), checked with the AIRIZ camera picture and the bottom switch. **X is the time per step in ms** (pan X = 2, 5, 10, 17, 34 ran at 1.95, 5.0, 10.1, 16.9, 17.1 ms; rising X = 3, 10, 30, 60 at 3.0, 10.0, 30.0, 30.0 ms), the slowest being 17 (pan) and 30 (rising), and no steps were lost at X = 2 / 3. Every move is now timed with this law. **Stop** (`echo 0 > /sys/devices/platform/soc/soc:motor/status`) stops the motor at once and the firmware count stays right (a 1,000-step pan stopped after 2 s: 117 steps counted, 24.9 px of picture shift = 117 steps), so after a stop the console sets the position from the firmware count. **A motor command sent while a move runs is ignored** by the firmware (answered `#INFO#0#END#`, not run), so the console holds a new move back until the running one is over; Stop motor cancels it. **Pan** has hard end stops about 8,570 steps apart, and the picture at one stop is the other stop's picture about 320 steps on, so **one turn is about 8,900 steps** (was 4,800). **Rising**: 1,080 steps from the top stop down to the switch, about 1,100 in all. **Bottom switch**: reads `0:Pressed` at the bottom after the AIRIZ is plugged in, never after it restarted by itself (USB mode change or `reboot`). **msc** works (back in about 9 s as a 10 MB USB disk plus the serial port). AIRIZ Mobile 1.0.12 is rebuilt from this console.
 
@@ -291,7 +291,7 @@ A complete, production-quality, dependency-free browser app that replaces the Te
 - **Device Audio Auto-Save**: after each DMIC record, the console pulls the WAV off the device over serial and saves it to a folder
 - **PWA Support**: Installable app with offline caching via service worker
 - **Demo Mode**: Test the full UI without hardware connected
-- **3D unit on the Motor control page**: the Ziris unit rises, lowers and pans with the commands that were sent, with an X-ray and an Opaque view. The numbers and the sensor tags beside it (1.11.30) need no mesh. The Ziris CAD mesh (`web/data/device-mesh.js`) is in every build since 1.11.35 (website, Windows app, Android/iOS packages, AICC); if it cannot be loaded the page shows the drawn picture
+- **3D unit on the Motor control page**: the Ziris unit rises, lowers and pans with the commands that were sent, with an X-ray and an Opaque view. The numbers and the sensor tags beside it (1.11.30) need no mesh. It needs `web/data/device-mesh.js`, which is not in this repo (see Files); without it the page shows the drawn picture
 
 ## Files
 
@@ -308,7 +308,7 @@ apps/airiz-motor/web/
   data/
     commands.js        # Command library (read-only)
     macros.js          # Macro definitions (read-only)
-    device-mesh.js     # Ziris CAD mesh for the 3D unit (in every build since 1.11.35)
+    device-mesh.js     # CAD mesh for the 3D unit (git-ignored, optional)
 ```
 
 The 3D unit mesh is packed from the unit CAD of the PTB FA Simulation (private, not in this repo):
@@ -332,7 +332,7 @@ It prints the URL (e.g. `http://127.0.0.1:8777/`). Open it in **Chrome or Edge**
 
 ### Device audio auto-save
 
-After a `diag audio record …` command completes, the console (with **Auto-save recording** ticked) pulls `/tmp/dmic_record_output.wav` from the device over the serial link as base64, decodes it, and `POST`s it to the local server, which writes it into the audio folder (default `E:\Work\RD ME\Project\1-Juwen Project\ARLO\ZIRIS\Console\Audio`, override with `--audio-dir`). Files are named `dmic_<YYYYMMDD-HHMMSS>_<seconds>s_<gain>.wav`. This needs the app served by `server/serve.py` — a plain static server exposes no `/api/audio` endpoint.
+After a `diag audio record …` command completes, the console (with **Auto-save recording** ticked) pulls `/tmp/dmic_record_output.wav` from the device over the serial link as base64, decodes it, and `POST`s it to the local server, which writes it into the audio folder (default `Documents/AIRIZ/Audio`, override with `--audio-dir` or the variable `AIRIZ_AUDIO_DIR`). Files are named `dmic_<YYYYMMDD-HHMMSS>_<seconds>s_<gain>.wav`. This needs the app served by `server/serve.py` — a plain static server exposes no `/api/audio` endpoint.
 
 > This app is intentionally **not** wired into the public GitHub Pages build
 > (`scripts/build_site.py`) because it exposes internal device commands.

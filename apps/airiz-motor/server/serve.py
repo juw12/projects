@@ -15,6 +15,7 @@ Usage:
 import argparse
 import http.server
 import json
+import os
 import socket
 import socketserver
 import sys
@@ -26,7 +27,8 @@ from urllib.parse import parse_qs, urlparse
 
 WEB_DIR = (Path(__file__).resolve().parent.parent / "web").resolve()
 
-AUDIO_DIR_DEFAULT = Path(r"E:\Work\RD ME\Project\1-Juwen Project\ARLO\ZIRIS\Console\Audio")
+# Where auto-saved recordings go: --audio-dir, else AIRIZ_AUDIO_DIR, else the user's own documents.
+AUDIO_DIR_DEFAULT = Path(os.environ.get("AIRIZ_AUDIO_DIR") or Path.home() / "Documents" / "AIRIZ" / "Audio")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

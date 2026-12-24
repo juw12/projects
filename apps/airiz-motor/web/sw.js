@@ -1,6 +1,6 @@
 ﻿/* AIRIZ Control Center — versioned, scope-isolated offline shell. */
 const CACHE_PREFIX = 'airiz-control-' + encodeURIComponent(self.registration.scope) + '-';
-const CACHE_NAME = CACHE_PREFIX + 'v2.93-1.11.38-mobile-1.0.14';
+const CACHE_NAME = CACHE_PREFIX + 'v2.94-1.11.38-mobile-1.0.14';
 const ASSETS = [
   './',
   './index.html',
@@ -36,7 +36,6 @@ const ASSETS = [
   './ptz.js',
   './ptz.css',
   './device-3d.js',
-  './data/device-mesh.js',
   './wobble-core.js',
   './wobble.js',
   './watch.js',
