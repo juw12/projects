@@ -98,7 +98,8 @@ body {
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .dim { opacity: 0.62; }
 .muted { color: var(--muted); }
-.hidden { display: none !important; }
+/* The [hidden] attribute must win over the display of .slot-thumb, .slot-remove, .btn-spin, .field-err … */
+.hidden, [hidden] { display: none !important; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -360,7 +361,7 @@ a { color: var(--accent); }
 .vp-frame {
   position: relative; border-radius: var(--radius-sm); overflow: hidden;
   border: 1px solid var(--line-2); background: var(--vp-bg);
-  aspect-ratio: 16 / 10; min-height: 260px;
+  width: 100%; aspect-ratio: 16 / 10; min-height: 260px; /* without a width, the minimum height made it 416px wide on a phone */
 }
 .viewport { position: absolute; inset: 0; }
 .viewport canvas { display: block; width: 100% !important; height: 100% !important; }
@@ -431,7 +432,7 @@ a:focus-visible, button:focus-visible, .slot-drop:focus-within, .switch-row inpu
 
 /* ---------- responsive ---------- */
 @media (max-width: 940px) {
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); } /* a long source line must not widen the page */
   .hero h1 { max-width: none; }
 }
 @media (max-width: 560px) {

@@ -11,6 +11,7 @@ Exits 0 on success, 1 on failure.
 """
 import os
 import pathlib
+import ssl
 import sys
 
 APP = pathlib.Path(__file__).resolve().parents[1]
@@ -44,9 +45,12 @@ def main():
     assert cfg.llm_configured is False, "default must read as not configured"
     assert cfg.base_url == config.DEFAULT_BASE_URL
 
-    # 2. Legacy MAAS key -> maas, configured.
+    # 2. Legacy MAAS key -> maas; configured once its gateway address is given too.
     cfg = _cfg({"MAAS_API_KEY": "k"})
+    assert cfg.provider == "maas" and cfg.llm_configured is False, "no address is built in"
+    cfg = _cfg({"MAAS_API_KEY": "k", "MAAS_LLM_BASE_URL": "https://gateway.test/v1"})
     assert cfg.provider == "maas" and cfg.llm_configured is True
+    assert cfg.base_url == "https://gateway.test/v1"
 
     # 3. Explicit local provider -> no key needed, configured, loopback base.
     cfg = _cfg({"LLM_PROVIDER": "ollama"})
@@ -118,7 +122,26 @@ def main():
     payload = llm._openai_payload(cfg, [{"role": "user", "content": "hi"}], None, 0.2)
     assert payload["model"] == "gpt-4o-mini" and payload["temperature"] == 0.2
 
-    print("PASS test_llm (12 checks, providers=%s)" % len(config.PROVIDER_DEFAULTS))
+    # 13. The server's certificate is checked for every https address, a private gateway included.
+    seen = {}
+    real_urlopen = llm.urllib.request.urlopen
+
+    def fake_urlopen(request, timeout=None, context=None):
+        seen["context"] = context
+        raise llm.urllib.error.URLError("stopped by the test")
+
+    llm.urllib.request.urlopen = fake_urlopen
+    try:
+        cfg = _cfg({"MAAS_API_KEY": "k", "MAAS_LLM_BASE_URL": "https://gateway.test/v1"})
+        try:
+            llm.chat(cfg, [{"role": "user", "content": "hi"}])
+        except RuntimeError as exc:
+            assert "stopped by the test" in str(exc), str(exc)
+    finally:
+        llm.urllib.request.urlopen = real_urlopen
+    assert seen["context"].verify_mode == ssl.CERT_REQUIRED and seen["context"].check_hostname
+
+    print("PASS test_llm (13 checks, providers=%s)" % len(config.PROVIDER_DEFAULTS))
     return 0
 
 

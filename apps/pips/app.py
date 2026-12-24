@@ -205,7 +205,7 @@ DEFAULT_CONFIG = {
     "tokens": {"enabled": True, "log_path": ""},
     "maas": {
         "enabled": False,
-        "base_url": "https://aicc-gateway.pegatroncorp.com/maas/api/v1",
+        "base_url": "",
         "username": "",
         "password": "",
         "verify_ssl": True,

@@ -169,9 +169,9 @@ a Windows serial-port rule, which is why the check runs inside the app.
 * Real AIRIZ, cold start (USB unplug and plug-in, 23 Nov 11:22): rising-det Pressed after lowering 100 steps; two cycles released 10 steps up and pressed 10 steps down (`bench/90_switch_after_replug.txt`, `91_...`). After `diag usbmode set msc|uvc` and after `reboot` it read Not Pressed even 420 steps into the bottom stop.
 * `ptz.js`: `RESTART_RE` (`diag usbmode set <mode>` | `reboot`) seen in `onCommandSent` sets `store.switchAfterRestart` and shows a warning; `readSwitch` uses a replug message when the switch disagrees while the flag is set, and the first Pressed reading clears it.
 
-## 1.11.35: the Ziris 3D unit in every build
+## 1.11.35: pan end stops checked again
 
-* `web/data/device-mesh.js` is committed (no longer in `.gitignore`) and listed in the service worker's offline files, so electron-builder (`../web` -> `web`) and the mobile build (`build-web.mjs`) package it: the Windows app, the APK and the iOS project show the 3D unit. `device-3d.js` is unchanged (it loads the mesh on demand and keeps the drawn picture when it cannot).
+* `web/data/device-mesh.js` is git-ignored again (24 Dec 2026): this repository is public, so builds made from it show the drawn picture. `device-3d.js` loads the mesh on demand where a copy is present.
 * Pan end stops, third and fourth sweep (X = 5, camera picture): reverse stop 4,280 steps from the centre (4,264 before), stop to stop 8,644 and 8,621 sent (about 8,580 / 8,556 after the ~65-step backlash), and the view at one stop is the other's -69.1 px both times (-67.2 px before): fixed stops, one turn about 8,910 steps. The 1,700-step shift seen earlier came from the first sweep, which stopped turning mid-range (a stall).
 
 ## 1.11.34: second bench on a real AIRIZ
@@ -759,7 +759,7 @@ Sharing always uses the code the owner sets once under Remote by code (no random
 ## 1.2.5: Phone camera view works behind company firewalls
 
 * **Share to phone** now also works when the PC's network blocks WebRTC (company Wi-Fi
-  such as PEGATRON_OA blocks UDP and TURN). The app sends JPEG snapshots of the preview
+  often blocks UDP and TURN). The app sends JPEG snapshots of the preview
   (640 px, about 5 frames/s) over HTTPS to the AIRIZ relay, a Cloudflare Worker in this
   repository (`apps/airiz-motor/relay`). Frames pass through Cloudflare and are not stored.
 * Phones and the share link try full-quality WebRTC video and the relay together, and

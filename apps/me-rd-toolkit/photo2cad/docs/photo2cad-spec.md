@@ -3,7 +3,7 @@
 ## Purpose
 Turn a product **PRD** (text spec) + **6 reference photos** (front/back/left/right/top/bottom)
 into a real CAD file — **`.stp` (STEP, ISO-10303-21)** — plus an **`.stl`** preview and a
-validation report. An LLM (Pegatron **MAAS**, OpenAI-compatible) synthesizes a **CadQuery**
+validation report. An LLM (any provider, see `server/llm.py`) synthesizes a **CadQuery**
 program; the server executes it in a **sandboxed subprocess** and validates the result.
 
 ## Non-goals / hard constraints (do not pretend otherwise)
@@ -25,7 +25,7 @@ apps/me-rd-toolkit/photo2cad/
   server/
     server.py         stdlib http.server; routes + static; owns /api
     config.py         env/config resolution
-    maas.py           Pegatron MAAS OpenAI-compatible client
+    maas.py           kept for old imports; the client is llm.py (any provider)
     cadgen.py         PRD+photos -> CadQuery source (LLM) + code extraction
     sandbox.py        AST-guard + subprocess execution -> STEP/STL
     validate.py       re-import STEP, solid/bbox/volume checks
@@ -164,7 +164,7 @@ def generate(cfg, prd: str, images: dict, workdir_root: str,
 | Var | Default | Purpose |
 |---|---|---|
 | `MAAS_API_KEY` | "" | Bearer token (fallback `GATEWAY_API_KEY`) |
-| `MAAS_LLM_BASE_URL` | `https://aicc-gateway.pegatroncorp.com/maas/api/v1/llm/v1` | LLM base (append `/chat/completions`) |
+| `MAAS_LLM_BASE_URL` | — | LLM base (append `/chat/completions`); no default, `LLM_BASE_URL` wins |
 | `MAAS_LLM_MODEL` | `gpt-4o` | Model id (override per request via `model`) |
 | `PHOTO2CAD_FAKE_LLM` | `0` | `1` → canned program, no network |
 | `PHOTO2CAD_SANDBOX_TIMEOUT` | `120` | child timeout seconds |
@@ -176,7 +176,7 @@ def generate(cfg, prd: str, images: dict, workdir_root: str,
 - Local (real LLM) run uses the repo venv: `.venv3d\Scripts\python.exe server\server.py`
   (it has cadquery + requests). Document this in the README.
 
-## Deployment (aicc-deploy-agent)
+## Deployment (Docker or Kubernetes)
 - Single component, `Dockerfile` at app root, container port **8000**.
 - **Memory: request 1Gi** (OCCT kernel is heavy — the 256Mi default is too small).
 - Pass `MAAS_API_KEY` / `MAAS_LLM_BASE_URL` / `MAAS_LLM_MODEL` as `env_vars` at deploy time.

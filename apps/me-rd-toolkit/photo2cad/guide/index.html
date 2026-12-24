@@ -88,7 +88,7 @@ footer a{color:var(--soft)}
   <tbody><tr>
     <td width="33%" valign="top">
       <b>Any LLM</b><br>
-      OpenAI, Anthropic, Gemini, Pegatron MAAS or a free local model writes the CadQuery program.
+      OpenAI, Anthropic, Gemini, any OpenAI-compatible server or a free local model writes the CadQuery program.
     </td>
     <td width="33%" valign="top">
       <b>Sandboxed build</b><br>
@@ -103,9 +103,11 @@ footer a{color:var(--soft)}
 
 <h2 dir="auto">About</h2>
 <p dir="auto"><strong>PRD + 6 reference photos → a validated STEP solid, plus an STL preview.</strong></p>
+<p dir="auto"><img loading="lazy" src="https://raw.githubusercontent.com/juw12/projects/main/apps/me-rd-toolkit/photo2cad/docs/media/result.jpg" alt="Datum CAD after a run: the request text on the left, on the right a validated bracket with STEP and STL downloads" width="1600" height="1051" style="max-width: 100%; height: auto;"></p>
+<p dir="auto"><sub>A real run on 24 December 2026: only the text on the left was typed, no photos. The server re-imported the STEP and found one solid, 80 × 50 × 45 mm, 47,098 mm³.</sub></p>
 <p dir="auto">Describe the part in a <strong>PRD</strong>, add a reference photo of each face, and get back a real,<br>
 <strong>validated STEP (<code class="notranslate">.stp</code>) solid</strong> you can open in Creo, SolidWorks or Fusion — not a render,<br>
-not a mesh. An LLM (<strong>any provider</strong> — Pegatron MAAS, OpenAI, Anthropic, Gemini, or a free<br>
+not a mesh. An LLM (<strong>any provider</strong>: OpenAI, Anthropic, Gemini, any OpenAI-compatible server, or a free<br>
 local model on your own machine) drafts a <strong>CadQuery</strong> program; the server builds it in a<br>
 <strong>sandbox</strong> and <strong>re-imports the STEP</strong> to confirm it is a valid solid before you ever see it.</p>
 <p dir="auto"><a href="https://github.com/juw12/projects/blob/main/apps/me-rd-toolkit/photo2cad/web/index.html">Live demo</a> · <a href="https://github.com/juw12/projects/blob/main/apps/me-rd-toolkit/photo2cad/web/gallery.html">Gallery</a> · <a href="https://github.com/juw12/projects/blob/main/apps/me-rd-toolkit/photo2cad/docs/photo2cad-spec.md">Interface spec</a></p>
@@ -120,7 +122,7 @@ other parts, this one is <strong>not</strong> stdlib-only — producing genuine 
 <h2 dir="auto">What it does</h2>
 <pre class="notranslate"><code class="notranslate">PRD text + 6 photos
         │
-        ▼  (MAAS LLM, vision-assisted)
+        ▼  (LLM, vision-assisted)
   CadQuery program  (parametric, mm)
         │
         ▼  (sandboxed subprocess, AST-guarded, timeout)
@@ -157,7 +159,7 @@ blocked) and run in a <strong>child process with a hard timeout</strong>. Treat 
   server/     stdlib HTTP server; provider-agnostic LLM client (llm.py); cadgen; sandbox; validate; pipeline
   tests/      hermetic stdlib tests (run with the cadquery venv)
   docs/       interface contract (photo2cad-spec.md)
-  start.ps1   local launcher (reads the MAAS key from the OpenCode config)
+  start.ps1   local launcher (reads the LLM key and address from the OpenCode config)
   Dockerfile  Python 3.12 + cadquery (deploy target)
 </code></pre>
 <h2 dir="auto">Run locally</h2>
@@ -167,15 +169,15 @@ blocked) and run in a <strong>child process with a hard timeout</strong>. Treat 
 <span class="pl-c"><span class="pl-c">#</span> then open http://127.0.0.1:8000</span></pre></div>
 <p dir="auto">Set the LLM (otherwise generate returns a clear <code class="notranslate">stage: "llm"</code> error). <strong>Any provider<br>
 works</strong> — see <em>Bring your own model</em> below:</p>
-<div class="highlight highlight-source-powershell" dir="auto"><pre class="notranslate"><span class="pl-c"><span class="pl-c">#</span> example: Pegatron MAAS (the legacy default provider)</span>
-<span class="pl-smi">$<span class="pl-c1">env:</span>LLM_PROVIDER</span> <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>maas<span class="pl-pds">"</span></span>
+<div class="highlight highlight-source-powershell" dir="auto"><pre class="notranslate"><span class="pl-c"><span class="pl-c">#</span> example: your own OpenAI-compatible server</span>
+<span class="pl-smi">$<span class="pl-c1">env:</span>LLM_PROVIDER</span> <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>custom<span class="pl-pds">"</span></span>
 <span class="pl-smi">$<span class="pl-c1">env:</span>LLM_API_KEY</span>  <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>&lt;token&gt;<span class="pl-pds">"</span></span>
-<span class="pl-smi">$<span class="pl-c1">env:</span>LLM_BASE_URL</span> <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>https://aicc-gateway.pegatroncorp.com/maas/api/v1/llm/v1<span class="pl-pds">"</span></span>
+<span class="pl-smi">$<span class="pl-c1">env:</span>LLM_BASE_URL</span> <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>https://llm.example.com/v1<span class="pl-pds">"</span></span>
 <span class="pl-smi">$<span class="pl-c1">env:</span>LLM_MODEL</span>    <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>gpt-4o<span class="pl-pds">"</span></span>
 <span class="pl-c"><span class="pl-c">#</span> offline UI smoke test (no network, canned program):</span>
 <span class="pl-smi">$<span class="pl-c1">env:</span>PHOTO2CAD_FAKE_LLM</span> <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>1<span class="pl-pds">"</span></span></pre></div>
 <h3 dir="auto">Bring your own model</h3>
-<p dir="auto">Photo2CAD is <strong>not tied to MAAS</strong>. Pick a provider with <code class="notranslate">LLM_PROVIDER</code> and a key (only when<br>
+<p dir="auto">Photo2CAD is <strong>not tied to one provider</strong>. Pick one with <code class="notranslate">LLM_PROVIDER</code> and a key (only when<br>
 it needs one); every other field has a sensible default.</p>
 <div class="highlight highlight-source-powershell" dir="auto"><pre class="notranslate"><span class="pl-c"><span class="pl-c">#</span> free + local, no key, nothing leaves your machine (needs Ollama running):</span>
 <span class="pl-smi">$<span class="pl-c1">env:</span>LLM_PROVIDER</span> <span class="pl-k">=</span> <span class="pl-s"><span class="pl-pds">"</span>ollama<span class="pl-pds">"</span></span>          <span class="pl-c"><span class="pl-c">#</span> default model qwen2.5:7b</span>
@@ -266,7 +268,7 @@ legacy <code class="notranslate">MAAS_*</code> names, so existing setups keep wo
 </tr>
 <tr>
 <td><code class="notranslate">MAAS_LLM_BASE_URL</code> / <code class="notranslate">MAAS_LLM_MODEL</code></td>
-<td>MAAS gateway / <code class="notranslate">gpt-4o</code></td>
+<td>— / <code class="notranslate">gpt-4o</code></td>
 <td>legacy fallback for <code class="notranslate">LLM_BASE_URL</code> / <code class="notranslate">LLM_MODEL</code></td>
 </tr>
 <tr>
@@ -311,12 +313,12 @@ legacy <code class="notranslate">MAAS_*</code> names, so existing setups keep wo
 </tr>
 </tbody>
 </table></div></markdown-accessiblity-table>
-<h2 dir="auto">Deploy (Kubernetes via aicc-deploy-agent)</h2>
+<h2 dir="auto">Deploy (Docker or Kubernetes)</h2>
 <p dir="auto">Single component, <code class="notranslate">Dockerfile</code> at this app root, container port <strong>8000</strong>.</p>
 <ul dir="auto">
 <li><strong>Use memory ≥ 1Gi</strong> — the OCCT kernel is memory-heavy; the <code class="notranslate">256Mi</code> default is too small.</li>
 <li>Pass the LLM settings as <code class="notranslate">env_vars</code> at deploy time (<code class="notranslate">LLM_PROVIDER</code> + <code class="notranslate">LLM_API_KEY</code> / <code class="notranslate">LLM_BASE_URL</code> / <code class="notranslate">LLM_MODEL</code>; the legacy <code class="notranslate">MAAS_*</code> names still work).</li>
-<li>For <code class="notranslate">maas</code>, confirm the cluster can reach the MAAS gateway (it is an internal host). For any other provider, it is a normal public endpoint.</li>
+<li><code class="notranslate">maas</code> is a self-hosted OpenAI-compatible gateway: it has no default address, so set <code class="notranslate">LLM_BASE_URL</code> and confirm the cluster can reach it. Every other provider is a normal public endpoint.</li>
 </ul>
 <h2 dir="auto">Public demo (one click)</h2>
 <p dir="auto"><code class="notranslate">render.yaml</code> deploys the same image as a clickable demo: <strong>free-tier Gemini Flash</strong> (vision) as<br>

@@ -115,7 +115,7 @@ def problems_in(result):
     problems = []
     if result.get("method") != "window":
         problems.append("no native window (%s)" % (result.get("error") or result.get("method")))
-    if "R&D Toolkit" not in str(page.get("title") or ""):
+    if "Datum Bench" not in str(page.get("title") or ""):
         problems.append("page title is %r" % page.get("title"))
     if not page.get("shim"):
         problems.append("the desktop shim did not load")

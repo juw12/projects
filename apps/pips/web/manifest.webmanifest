@@ -1,7 +1,7 @@
 {
-  "name": "Pips — Morrow",
+  "name": "Pips",
   "short_name": "Pips",
-  "description": "Morrow — an always-on-top desktop widget: Pomodoro timer, soundscapes, live app-usage tracking and a daily productivity score.",
+  "description": "A desktop pet with a focus timer: Pomodoro timer, soundscapes, live app-usage tracking and a daily productivity score.",
   "start_url": "./web.html",
   "scope": "./",
   "display": "standalone",

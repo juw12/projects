@@ -191,6 +191,11 @@ def test_enabled() -> None:
     use(blank, None)
     check("blank password -> False", maas_tokens.enabled() is False)
 
+    no_address = test_config()
+    no_address["base_url"] = ""
+    use(no_address, None)
+    check("no gateway address -> False", maas_tokens.enabled() is False)
+
     use(None, None)  # no config at all
     check("no config -> False", maas_tokens.enabled() is False)
 

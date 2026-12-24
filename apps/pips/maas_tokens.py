@@ -1,7 +1,7 @@
 """maas_tokens.py -- MAAS (Model-as-a-Service) account token usage for Pips.
 
 Implements the ``maas_tokens.py`` section of TOKENS_DIARY_CONTRACT.md. Reads
-live token usage for your Pegatron **AICC** MAAS account from the gateway REST
+live token usage for your account on a MAAS (Model-as-a-Service) gateway REST
 API and returns tidy summaries for the widget's card + dashboard.
 
 Design notes
@@ -48,7 +48,7 @@ __all__ = [
 logger = logging.getLogger("maas_tokens")
 
 # --- defaults --------------------------------------------------------------- #
-_DEFAULT_BASE_URL = "https://aicc-gateway.pegatroncorp.com/maas/api/v1"
+_DEFAULT_BASE_URL = ""     # a gateway is always your own: set "base_url" in config.json
 _TIMEOUT = 10.0            # seconds per HTTP request
 _TOKEN_TTL = 25 * 60.0     # re-login after ~25 minutes
 _DEFAULT_CACHE_MINUTES = 10.0
@@ -286,7 +286,7 @@ def _cached_get(cache_key: str, path: str, params: dict | None,
 # public API
 # --------------------------------------------------------------------------- #
 def enabled() -> bool:
-    """True only if ``maas.enabled`` is set and username + password are non-empty."""
+    """True only if ``maas.enabled`` is set and base_url, username + password are non-empty."""
     try:
         cfg = _config()
         if not cfg.get("enabled"):
@@ -294,7 +294,8 @@ def enabled() -> bool:
         username = cfg.get("username") or ""
         password = cfg.get("password") or ""
         return bool(
-            isinstance(username, str) and username.strip()
+            _base_url()
+            and isinstance(username, str) and username.strip()
             and isinstance(password, str) and password.strip()
         )
     except Exception:

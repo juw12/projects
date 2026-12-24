@@ -73,7 +73,8 @@ def main():
     problems = []
     if result.get("method") != "window":
         problems.append("no native window (%s)" % (result.get("error") or result.get("method")))
-    if "ME R&D Toolkit" not in str(result.get("title") or ""):
+    # The window opens the live page, which may still be the one from before the rename.
+    if not any(name in str(result.get("title") or "") for name in ("Datum Bench", "ME R&D Toolkit")):
         problems.append("page title is %r" % result.get("title"))
     if not str(result.get("url") or "").startswith(url):
         problems.append("the window is on %r" % result.get("url"))

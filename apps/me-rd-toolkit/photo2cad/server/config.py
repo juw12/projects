@@ -3,7 +3,7 @@
 Stdlib-only. Loaded once at process start by ``server.py`` and ``pipeline.py``.
 
 The LLM **provider**, endpoint, key and model are resolved from environment
-variables: generic ``LLM_*`` names first, then the legacy Pegatron ``MAAS_*``
+variables: generic ``LLM_*`` names first, then the legacy ``MAAS_*``
 names, then a per-provider default (see :data:`PROVIDER_DEFAULTS`). The
 CadQuery sandbox timeout and the on-disk artifact root are unchanged. Full
 list of variables: ``docs/photo2cad-spec.md``.
@@ -18,8 +18,9 @@ from pathlib import Path
 # Constants (documented defaults)
 # ---------------------------------------------------------------------------
 
-#: Legacy Pegatron AICC MAAS gateway — the default base URL for the ``maas`` provider.
-DEFAULT_BASE_URL = "https://aicc-gateway.pegatroncorp.com/maas/api/v1/llm/v1"
+#: ``maas`` is a self-hosted OpenAI-compatible gateway, so it has no address of its own:
+#: set ``LLM_BASE_URL`` (or the legacy ``MAAS_LLM_BASE_URL``).
+DEFAULT_BASE_URL = ""
 #: Default chat model id for the ``maas`` provider.
 DEFAULT_MODEL = "gpt-4o"
 #: Hard-coded per-app sandbox child-process timeout in seconds.
@@ -94,7 +95,7 @@ def default_artifacts_root() -> Path:
 def _resolve_provider(env) -> str:
     """Pick the provider: explicit ``LLM_PROVIDER``, else infer, else ``maas``.
 
-    Inference keeps the legacy behaviour: a Pegatron key means ``maas``. With
+    Inference keeps the legacy behaviour: a ``MAAS_*`` key means ``maas``. With
     no keys at all the result is ``maas`` (which then reads as *not
     configured*, exactly as before) rather than silently pointing at a local
     model the user may not be running.

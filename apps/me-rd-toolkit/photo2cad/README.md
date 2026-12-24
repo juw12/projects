@@ -26,7 +26,7 @@
   <tr>
     <td width="33%" valign="top">
       <b>Any LLM</b><br>
-      OpenAI, Anthropic, Gemini, Pegatron MAAS or a free local model writes the CadQuery program.
+      OpenAI, Anthropic, Gemini, any OpenAI-compatible server or a free local model writes the CadQuery program.
     </td>
     <td width="33%" valign="top">
       <b>Sandboxed build</b><br>
@@ -53,9 +53,13 @@ The Windows, Mac and Android apps open the Datum CAD guide (https://juw12.github
 
 **PRD + 6 reference photos → a validated STEP solid, plus an STL preview.**
 
+![Datum CAD after a run: the request text on the left, on the right a validated bracket with STEP and STL downloads](docs/media/result.jpg)
+
+<sub>A real run on 24 December 2026: only the text on the left was typed, no photos. The server re-imported the STEP and found one solid, 80 × 50 × 45 mm, 47,098 mm³.</sub>
+
 Describe the part in a **PRD**, add a reference photo of each face, and get back a real,
 **validated STEP (`.stp`) solid** you can open in Creo, SolidWorks or Fusion — not a render,
-not a mesh. An LLM (**any provider** — Pegatron MAAS, OpenAI, Anthropic, Gemini, or a free
+not a mesh. An LLM (**any provider**: OpenAI, Anthropic, Gemini, any OpenAI-compatible server, or a free
 local model on your own machine) drafts a **CadQuery** program; the server builds it in a
 **sandbox** and **re-imports the STEP** to confirm it is a valid solid before you ever see it.
 
@@ -74,7 +78,7 @@ local model on your own machine) drafts a **CadQuery** program; the server build
 ```
 PRD text + 6 photos
         │
-        ▼  (MAAS LLM, vision-assisted)
+        ▼  (LLM, vision-assisted)
   CadQuery program  (parametric, mm)
         │
         ▼  (sandboxed subprocess, AST-guarded, timeout)
@@ -115,7 +119,7 @@ apps/me-rd-toolkit/photo2cad/
   server/     stdlib HTTP server; provider-agnostic LLM client (llm.py); cadgen; sandbox; validate; pipeline
   tests/      hermetic stdlib tests (run with the cadquery venv)
   docs/       interface contract (photo2cad-spec.md)
-  start.ps1   local launcher (reads the MAAS key from the OpenCode config)
+  start.ps1   local launcher (reads the LLM key and address from the OpenCode config)
   Dockerfile  Python 3.12 + cadquery (deploy target)
 ```
 
@@ -133,10 +137,10 @@ Set the LLM (otherwise generate returns a clear `stage: "llm"` error). **Any pro
 works** — see *Bring your own model* below:
 
 ```powershell
-# example: Pegatron MAAS (the legacy default provider)
-$env:LLM_PROVIDER = "maas"
+# example: your own OpenAI-compatible server
+$env:LLM_PROVIDER = "custom"
 $env:LLM_API_KEY  = "<token>"
-$env:LLM_BASE_URL = "https://aicc-gateway.pegatroncorp.com/maas/api/v1/llm/v1"
+$env:LLM_BASE_URL = "https://llm.example.com/v1"
 $env:LLM_MODEL    = "gpt-4o"
 # offline UI smoke test (no network, canned program):
 $env:PHOTO2CAD_FAKE_LLM = "1"
@@ -144,7 +148,7 @@ $env:PHOTO2CAD_FAKE_LLM = "1"
 
 ### Bring your own model
 
-Photo2CAD is **not tied to MAAS**. Pick a provider with `LLM_PROVIDER` and a key (only when
+Photo2CAD is **not tied to one provider**. Pick one with `LLM_PROVIDER` and a key (only when
 it needs one); every other field has a sensible default.
 
 ```powershell
@@ -199,7 +203,7 @@ Images are data URLs (`FileReader.readAsDataURL`). Full contract: [`docs/photo2c
 | `LLM_BASE_URL` | provider default | override the API base URL |
 | `LLM_MODEL` | provider default | override the model id |
 | `MAAS_API_KEY` / `GATEWAY_API_KEY` | — | legacy fallback for `LLM_API_KEY` (implies provider `maas`) |
-| `MAAS_LLM_BASE_URL` / `MAAS_LLM_MODEL` | MAAS gateway / `gpt-4o` | legacy fallback for `LLM_BASE_URL` / `LLM_MODEL` |
+| `MAAS_LLM_BASE_URL` / `MAAS_LLM_MODEL` | — / `gpt-4o` | legacy fallback for `LLM_BASE_URL` / `LLM_MODEL` |
 | `PHOTO2CAD_FAKE_LLM` | `0` | `1` → canned program, no network |
 | `PHOTO2CAD_SANDBOX_TIMEOUT` | `120` | child process timeout (s) |
 | `PHOTO2CAD_ARTIFACTS` | `apps/me-rd-toolkit/photo2cad/.artifacts` | artifact root |
@@ -209,13 +213,13 @@ Images are data URLs (`FileReader.readAsDataURL`). Full contract: [`docs/photo2c
 | `PHOTO2CAD_MAX_CONCURRENT` | `2` in demo | max generations building at once (`0` = unlimited) |
 | `PHOTO2CAD_DISABLE_GENERATE` | `0` | `1` → kill switch: pause all generation (returns 503) |
 
-## Deploy (Kubernetes via aicc-deploy-agent)
+## Deploy (Docker or Kubernetes)
 
 Single component, `Dockerfile` at this app root, container port **8000**.
 
 - **Use memory ≥ 1Gi** — the OCCT kernel is memory-heavy; the `256Mi` default is too small.
 - Pass the LLM settings as `env_vars` at deploy time (`LLM_PROVIDER` + `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`; the legacy `MAAS_*` names still work).
-- For `maas`, confirm the cluster can reach the MAAS gateway (it is an internal host). For any other provider, it is a normal public endpoint.
+- `maas` is a self-hosted OpenAI-compatible gateway: it has no default address, so set `LLM_BASE_URL` and confirm the cluster can reach it. Every other provider is a normal public endpoint.
 
 ## Public demo (one click)
 
