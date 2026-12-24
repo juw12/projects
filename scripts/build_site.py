@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -77,6 +78,63 @@ def copy_guides(repo_root, out_dir):
             continue
         shutil.copytree(src, dst)
         print(f"  [OK] Copied guide {guide['from']} -> {guide['id']}/")
+
+
+# Where the portfolio keeps every app's card picture (1600 x 1000), by the "image" name in apps.json.
+CARD_IMAGES = "https://juwenlie.pages.dev/assets/projects/"
+ENTRY_PAGES = ("index.html", "app.html", "web.html", "mobile.html", "desktop.html")
+
+
+def share_tags(head, summary, image):
+    """The description and link-preview tags a page's <head> still lacks, as HTML lines."""
+    def has(attribute, name):
+        return re.search(rf"<meta\s[^>]*{attribute}\s*=\s*[\"']{re.escape(name)}[\"']", head, re.I)
+
+    def text(value):
+        return " ".join(re.sub(r"<[^>]+>", "", value).split()).replace('"', "&quot;")
+
+    title = re.search(r"<title[^>]*>(.*?)</title>", head, re.I | re.S)
+    own = re.search(r"<meta\s[^>]*name\s*=\s*[\"']description[\"'][^>]*?content\s*=\s*\"([^\"]*)\"", head, re.I)
+    description = text(own.group(1) if own else summary)
+    lines = []
+    if description and not has("name", "description"):
+        lines.append(f'<meta name="description" content="{description}">')
+    if title and not has("property", "og:title"):
+        lines.append(f'<meta property="og:title" content="{text(title.group(1))}">')
+        lines.append('<meta property="og:type" content="website">')
+    if description and not has("property", "og:description"):
+        lines.append(f'<meta property="og:description" content="{description}">')
+    if image and not has("property", "og:image"):
+        lines.append(f'<meta property="og:image" content="{CARD_IMAGES}{image}">')
+        if not has("name", "twitter:card"):
+            lines.append('<meta name="twitter:card" content="summary_large_image">')
+    return lines
+
+
+def add_share_tags(out_dir, catalog):
+    """Give each app's entry pages the text and picture that search engines and chat apps show for a link.
+    Only what a page does not say itself is added; the apps' own files stay as they are."""
+    apps = {app["id"]: app for app in catalog}
+    folders = {app["id"]: app for app in catalog if not (app.get("external") or app.get("work"))}
+    for guide in load_guides():
+        folders.setdefault(guide["id"], apps.get(Path(guide["from"]).parent.name, {}))
+    changed = 0
+    for folder, app in folders.items():
+        pages = {out_dir / folder / name for name in ENTRY_PAGES}
+        pages |= {out_dir / re.split(r"[?#]", link)[0] for link in (app.get("links") or {}).values()}
+        image = app.get("image") if app.get("portfolio", True) else None
+        for page in sorted(pages):
+            if not page.is_file() or page.suffix != ".html":
+                continue
+            source = page.read_bytes().decode("utf-8")
+            end = re.search(r"</head\s*>", source, re.I)
+            if not end:
+                continue
+            lines = share_tags(source[:end.start()], app.get("summary") or app.get("desc") or "", image)
+            if lines:
+                page.write_bytes((source[:end.start()] + "\n".join(lines) + "\n" + source[end.start():]).encode("utf-8"))
+                changed += 1
+    print(f"Link previews: completed {changed} pages")
 
 
 def write_nojekyll(out_dir):
@@ -435,6 +493,7 @@ def main():
             copy_subapp_web(apps_dir, app["id"], sub, out_dir)
 
     copy_guides(repo_root, out_dir)
+    add_share_tags(out_dir, catalog)
 
     print()
 
