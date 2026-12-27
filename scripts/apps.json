@@ -2497,23 +2497,23 @@
       "external": true,
       "url": "https://zigkite.pages.dev/",
       "url_label": "Compare two quotes",
-      "desc": "For small brands that get printed goods made: compare two printers' quotes, see the cash each order needs, and keep the decision for the reorder.",
-      "summary": "Compare two printers' quotes, see which one needs less cash, and keep the decision for the reorder.",
-      "description": "My own product, for small brands that get printed goods made. Compare two printers' quotes and see how much cash each order needs, paste a printer's message and get its prices, extra costs and lead time with the printer's own words next to each number, write down what the sample had to pass, and keep the decision for the next order. Free in one browser without signing in.",
+      "desc": "For small brands that get their products made: compare two suppliers' quotes, see the cash each order needs, and keep the decision for the reorder.",
+      "summary": "Compare two suppliers' quotes, see which one needs less cash, and keep the decision for the reorder.",
+      "description": "My own product, for small brands that get their products made. Compare two suppliers' quotes and see how much cash each order needs, paste a supplier's message and get its prices, extra costs and lead time with the supplier's own words next to each number, write down what the sample had to pass, and keep the decision for the next order. Free in one browser without signing in.",
       "tags": [
         "Product",
-        "Print orders",
+        "Supplier orders",
         "Quotes",
         "No sign-in"
       ],
       "note_tags": [
         "zigkite",
         "founder",
-        "print-orders",
+        "supplier-orders",
         "quotes"
       ],
       "image": "zigkite-card.jpg",
-      "image_alt": "Zigkite comparing two made-up print quotes for 200 copies: Studio Paper needs 310 dollars less cash than North Press",
+      "image_alt": "Zigkite comparing two made-up supplier quotes for 200 units: Harbor Goods needs 310 dollars less cash than North Works",
       "extra_links": [
         {
           "label": "Workspace",
