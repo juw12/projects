@@ -257,7 +257,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .msg .who { display: flex; align-items: center; gap: 6px; }
 .msg:not(.user):not(.notice) .who::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .9; }
 .msg.assistant .who::before { background: var(--accent); }
-.msg-copy { margin-left: auto; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 400; padding: 1px 8px; opacity: 0; }
+.msg-copy { margin-left: auto; flex-shrink: 0; white-space: nowrap; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); font-size: 12px; font-weight: 400; padding: 1px 8px; opacity: 0; }
 .msg:hover .msg-copy, .msg-copy:focus-visible { opacity: 1; }
 .msg-copy:hover { border-color: var(--border); color: var(--text); }
 @media (hover: none) { .msg-copy { opacity: .7; } }

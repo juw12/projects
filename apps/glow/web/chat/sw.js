@@ -3,7 +3,7 @@
 // AI requests always go to the network (they are cross-origin, so this worker never sees them).
 // Offline library packs live in IndexedDB ("glow-library"), never in these caches.
 // Glow Offline models are stored by WebLLM itself in its own caches ("webllm/…"), never deleted here.
-const CACHE_NAME = 'glowchat-v24';
+const CACHE_NAME = 'glowchat-v25';
 const SHARED = new URL('../shared/', self.registration.scope).href;
 const NETWORK_TIMEOUT_MS = 4000;
 const ASSETS_TO_CACHE = [
